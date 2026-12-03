@@ -1,0 +1,14 @@
+# OpenChamber 会话产物（截图等）
+.openchamber/
+
+# CodeGraph 本地代码索引
+.codegraph/
+
+.superpowers/
+
+# 备份脚本产物（deploy/backup.ps1 与 deploy/backup.sh 的输出目录）
+deploy/backups/
+
+# miniapp 构建产物与依赖
+miniapp/dist/
+miniapp/node_modules/

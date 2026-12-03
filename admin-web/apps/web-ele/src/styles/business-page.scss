@@ -1,0 +1,89 @@
+/**
+ * 业务页面全局统一规范（列表页骨架：工具栏 / 分页 / 空态 / 卡片间距）
+ *
+ * 适用于 admin-web 所有业务 views（p-4 + 工具栏 + el-table + 分页的通用骨架）。
+ * 仅做排版与响应式统一，不改 Element Plus 组件主题（主题走 @vben/styles/ele）。
+ */
+
+/* ---- 列表页工具栏：窄屏换行时行距收敛，避免控件挤成一团 ---- */
+.ops-toolbar {
+  /* 桌面行距 8px；窄屏换行时行距略收，保持视觉分组 */
+  row-gap: 0.5rem;
+}
+
+/* ---- 卡片内搜索栏：筛选项基线对齐，主按钮贴右侧（原型 search-bar 形态） ---- */
+.ops-card .ops-toolbar {
+  margin-bottom: 0;
+  padding: 12px 12px 0;
+}
+
+/* ---- 统计卡网格：自适应列，最少 200px 一列（原型 stat-grid） ---- */
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+}
+
+/* ---- 页签式状态过滤：tabs 贴卡片顶、操作按钮同排右置（原型 tickets 形态） ---- */
+.ops-tabbar {
+  display: flex;
+  align-items: flex-end;
+  gap: 16px;
+  border-bottom: 1px solid var(--el-border-color-light);
+  padding: 4px 12px 0;
+}
+
+.ops-tabbar .el-tabs {
+  flex: 1;
+  min-width: 0;
+}
+
+.ops-tabbar .el-tabs__header {
+  margin-bottom: 0;
+}
+
+.ops-tabbar .ops-tabbar-actions {
+  margin-bottom: 10px;
+  display: flex;
+  flex-shrink: 0;
+  gap: 8px;
+}
+
+/* ---- 分页行：窄屏靠左并允许换行，不再溢出或压缩 ---- */
+.pagination-row {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  row-gap: 0.5rem;
+}
+
+.pagination-row.ops-card-pagination {
+  padding: 12px;
+  margin-top: 0;
+}
+
+@media (width <= 768px) {
+  .ops-toolbar .el-input,
+  .ops-toolbar .el-select {
+    width: 100% !important;
+  }
+
+  .ops-tabbar {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+
+  .ops-tabbar .ops-tabbar-actions {
+    width: 100%;
+    margin-bottom: 8px;
+    justify-content: flex-end;
+  }
+
+  .pagination-row {
+    justify-content: flex-start;
+  }
+
+  .pagination-row .el-pagination {
+    flex-wrap: wrap;
+    row-gap: 0.25rem;
+  }
+}
