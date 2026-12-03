@@ -1,0 +1,113 @@
+package version
+
+import (
+	"testing"
+	"time"
+
+	"github.com/glebarez/sqlite"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
+
+	"tianjixing/client-ops/app/collect/models"
+	common "tianjixing/client-ops/common/models"
+)
+
+// openPreCollectDB 建出迁移前的库形状：只有 sys_migration，没有 collect_link。
+func openPreCollectDB(t *testing.T) *gorm.DB {
+	t.Helper()
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{Logger: logger.Discard})
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	if err := db.AutoMigrate(&common.Migration{}); err != nil {
+		t.Fatalf("automigrate sys_migration: %v", err)
+	}
+	return db
+}
+
+// 迁移建出 collect_link，code 唯一索引生效，且一行插入读回走通全部业务列——
+// HasTable 为真不代表列形状可用（1786700007000 同款钉子）。
+func TestCollectLinkMigrationCreatesTable(t *testing.T) {
+	db := openPreCollectDB(t)
+
+	if err := _1786700023000CollectLink(db, "collect-1786700023000", "collect"); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+
+	if !db.Migrator().HasTable(&models.CollectLink{}) {
+		t.Fatal("collect_link 未建出")
+	}
+	// 迁移体的探测键取结构体字段名，GORM 按字段名解析索引名。
+	if !db.Migrator().HasIndex(&models.CollectLink{}, "Code") {
+		t.Fatal("code 唯一索引未建")
+	}
+
+	row := models.CollectLink{
+		ProjectId: 7,
+		Code:      "ABCDEFGH",
+		ExpireAt:  time.Date(2026, 11, 28, 12, 0, 0, 0, time.Local),
+		Status:    models.LinkStatusEnabled,
+	}
+	if err := db.Create(&row).Error; err != nil {
+		t.Fatalf("insert collect_link: %v", err)
+	}
+	var got models.CollectLink
+	if err := db.Where("project_id = ?", 7).First(&got).Error; err != nil {
+		t.Fatalf("read back: %v", err)
+	}
+	if got.Code != row.Code || got.Status != models.LinkStatusEnabled || !got.ExpireAt.Equal(row.ExpireAt) {
+		t.Fatalf("读回不一致: %+v", got)
+	}
+
+	// code 唯一索引：同码第二行被拒（凭码冲突重试依赖它）。
+	dup := models.CollectLink{
+		ProjectId: 8,
+		Code:      "ABCDEFGH",
+		ExpireAt:  time.Now().Add(time.Hour),
+		Status:    models.LinkStatusEnabled,
+	}
+	if err := db.Create(&dup).Error; err == nil {
+		t.Fatal("code 唯一索引未生效：同码第二行写入成功")
+	}
+}
+
+// 迁移记录自己的版本行，app_code 取注册时归属的 collect。
+func TestCollectLinkMigrationRecordsItsVersion(t *testing.T) {
+	db := openPreCollectDB(t)
+
+	if err := _1786700023000CollectLink(db, "collect-1786700023000", "collect"); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+
+	var got common.Migration
+	if err := db.Where("version = ?", "collect-1786700023000").First(&got).Error; err != nil {
+		t.Fatalf("迁移未记录版本行（下次启动会重复执行）：%v", err)
+	}
+	if got.AppCode != "collect" {
+		t.Errorf("app_code = %q, want collect", got.AppCode)
+	}
+}
+
+// 迁移体可重跑：建表先探测，模拟执行中途失败（版本行未留、表已在）后
+// 重试不报错，版本行不重复（框架层按 sys_migration 去重）。
+func TestCollectLinkMigrationIsRepeatable(t *testing.T) {
+	db := openPreCollectDB(t)
+
+	if err := _1786700023000CollectLink(db, "collect-1786700023000", "collect"); err != nil {
+		t.Fatalf("first run: %v", err)
+	}
+	if err := db.Where("version = ?", "collect-1786700023000").Delete(&common.Migration{}).Error; err != nil {
+		t.Fatalf("remove version row: %v", err)
+	}
+	if err := _1786700023000CollectLink(db, "collect-1786700023000", "collect"); err != nil {
+		t.Fatalf("re-run: %v", err)
+	}
+
+	var n int64
+	if err := db.Model(&common.Migration{}).Where("version = ?", "collect-1786700023000").Count(&n).Error; err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("重跑后版本行 = %d, want 1", n)
+	}
+}
