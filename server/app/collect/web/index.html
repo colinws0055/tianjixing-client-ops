@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>项目资料收集</title>
+<style>
+:root{--muted:#6b7280;--line:#e5e7eb;--brand:#2563eb;--ok:#16a34a;--err:#dc2626;--bg:#eef2ff}
+*{box-sizing:border-box}
+body{margin:0;font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif;color:#111827;background:#f9fafb}
+.wrap{max-width:640px;margin:0 auto;padding:24px 16px 48px}
+h1{font-size:20px;margin:0 0 10px}
+.notice{font-size:13px;color:#3730a3;line-height:1.7;margin:0 0 20px;padding:12px;background:var(--bg);border-radius:8px}
+.card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+label{display:block;font-size:14px}
+input[type=text]{width:100%;margin-top:6px;padding:10px 12px;font-size:16px;letter-spacing:2px;border:1px solid var(--line);border-radius:8px;text-transform:uppercase}
+button{cursor:pointer;border:none;border-radius:8px;padding:10px 16px;font-size:14px}
+.btn-primary{background:var(--brand);color:#fff;width:100%;margin-top:12px}
+.btn-upload{background:var(--brand);color:#fff;flex:none}
+.btn-upload:disabled{background:#9db4f5;cursor:not-allowed}
+.item{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px 0;border-bottom:1px solid var(--line)}
+.item:last-child{border-bottom:none}
+.item-name{flex:1 1 100%;font-size:15px}
+.item-status{font-size:12px;padding:2px 8px;border-radius:10px;background:#f3f4f6;color:var(--muted);flex:none}
+.item-status.collected{background:#dcfce7;color:var(--ok)}
+.item input[type=file]{font-size:12px;max-width:150px}
+.feedback{font-size:13px;flex:1 1 100%;min-height:16px}
+.feedback.ok{color:var(--ok)}
+.feedback.err{color:var(--err)}
+.proj{font-size:16px;font-weight:600;margin:0 0 4px}
+.code-line{font-size:13px;color:var(--muted);margin:0 0 8px}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <h1>项目资料收集</h1>
+  <p class="notice">本页面仅用于接收项目交付所需资料。您上传的资料将只用于本项目的交付与验收，由我方内部专人核对，不会用于任何其他用途。</p>
+
+  <div class="card" id="entry">
+    <label>凭码
+      <input id="code-input" type="text" maxlength="8" placeholder="请输入 8 位凭码" autocomplete="off">
+    </label>
+    <button id="load-btn" class="btn-primary" type="button">查看资料清单</button>
+    <p id="entry-feedback" class="feedback err"></p>
+  </div>
+
+  <div class="card" id="result" hidden>
+    <p class="proj" id="project-name"></p>
+    <p class="code-line">凭码：<span id="code-show"></span></p>
+    <div id="items"></div>
+  </div>
+</main>
+<script>
+(function () {
+  'use strict';
+  var codeInput = document.getElementById('code-input');
+  var loadBtn = document.getElementById('load-btn');
+  var entryCard = document.getElementById('entry');
+  var entryFeedback = document.getElementById('entry-feedback');
+  var resultCard = document.getElementById('result');
+  var itemsBox = document.getElementById('items');
+  var currentCode = '';
+
+  // 从 URL 路径取凭码（/collect/Abc12345），取不到或验码失败可手输。
+  var pathCode = decodeURIComponent(window.location.pathname.split('/').pop() || '').trim().toUpperCase();
+  if (pathCode) {
+    codeInput.value = pathCode;
+    verify(pathCode);
+  }
+  loadBtn.addEventListener('click', function () {
+    verify(codeInput.value.trim().toUpperCase());
+  });
+
+  function verify(code) {
+    entryFeedback.textContent = '';
+    if (!code) {
+      entryFeedback.textContent = '请输入凭码';
+      return;
+    }
+    currentCode = code;
+    fetch('/api/collect/verify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: code })
+    }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (body) {
+        if (res.status === 404) {
+          throw new Error(body.msg || '凭码无效或已失效，请核对后重试');
+        }
+        if (!res.ok) {
+          throw new Error(body.msg || '查询失败，请稍后重试');
+        }
+        return body;
+      });
+    }).then(function (data) {
+      render(data);
+    }).catch(function (err) {
+      entryFeedback.textContent = err.message || '查询失败，请稍后重试';
+      resultCard.hidden = true;
+    });
+  }
+
+  function render(data) {
+    document.getElementById('project-name').textContent = data.projectName || '项目资料清单';
+    document.getElementById('code-show').textContent = currentCode;
+    itemsBox.textContent = '';
+    (data.items || []).forEach(function (item) {
+      itemsBox.appendChild(renderItem(item));
+    });
+    entryCard.hidden = true;
+    resultCard.hidden = false;
+  }
+
+  function renderItem(item) {
+    var row = document.createElement('div');
+    row.className = 'item';
+
+    var name = document.createElement('span');
+    name.className = 'item-name';
+    name.textContent = item.itemName;
+
+    var status = document.createElement('span');
+    var done = item.status === '已收集' || item.status === '已确认';
+    status.className = 'item-status' + (done ? ' collected' : '');
+    status.textContent = item.status;
+
+    var file = document.createElement('input');
+    file.type = 'file';
+
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn-upload';
+    btn.textContent = '上传';
+
+    var feedback = document.createElement('span');
+    feedback.className = 'feedback';
+
+    btn.addEventListener('click', function () {
+      if (!file.files || !file.files.length) {
+        feedback.className = 'feedback err';
+        feedback.textContent = '请先选择文件';
+        return;
+      }
+      upload(item.itemId, file.files[0], btn, status, feedback);
+    });
+
+    row.appendChild(name);
+    row.appendChild(status);
+    row.appendChild(file);
+    row.appendChild(btn);
+    row.appendChild(feedback);
+    return row;
+  }
+
+  function upload(itemId, file, btn, status, feedback) {
+    btn.disabled = true;
+    feedback.className = 'feedback';
+    feedback.textContent = '上传中…';
+    var form = new FormData();
+    form.append('code', currentCode);
+    form.append('itemId', String(itemId));
+    form.append('file', file);
+    fetch('/api/collect/upload', { method: 'POST', body: form })
+      .then(function (res) {
+        return res.json().catch(function () { return {}; }).then(function (body) {
+          if (!res.ok) {
+            throw new Error(body.msg || '上传失败，请稍后重试');
+          }
+          return body;
+        });
+      })
+      .then(function () {
+        feedback.className = 'feedback ok';
+        feedback.textContent = '上传成功';
+        status.textContent = '已收集';
+        status.className = 'item-status collected';
+      })
+      .catch(function (err) {
+        feedback.className = 'feedback err';
+        feedback.textContent = err.message || '上传失败，请稍后重试';
+      })
+      .then(function () {
+        btn.disabled = false;
+      });
+  }
+})();
+</script>
+</body>
+</html>
