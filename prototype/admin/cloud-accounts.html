@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>云账号管理 · 客户全生命周期系统</title>
+<link rel="stylesheet" href="../assets/base.css?v=20261112">
+</head>
+<body class="app">
+<aside class="sidebar" id="js-sidebar"></aside>
+<div class="main">
+  <header class="topbar" id="js-topbar"></header>
+  <main class="content">
+
+    <div class="page-header">
+      <div>
+        <h1>云账号管理</h1>
+        <div class="sub">客户云账号 AK 托管（AES-GCM 加密落库）· 每日 02:00 定时同步 ECS / 域名 / SSL 证书 / OSS 四类资源</div>
+      </div>
+      <div class="actions">
+        <button class="btn primary" id="js-bind"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>绑定云账号</button>
+      </div>
+    </div>
+
+    <div class="alert info mb-16">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>
+      <div class="grow">AK/SK 使用 <b>AES-GCM</b> 加密落库，主密钥来自环境变量 <span class="mono">AK_MASTER_KEY</span>；后台仅显示末 4 位；客户可随时在 RAM 控制台吊销。</div>
+      <a href="javascript:void(0)" id="js-guide" class="nowrap">查看客户授权指引</a>
+    </div>
+
+    <div class="card">
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr>
+            <th>账号名</th><th>归属客户</th><th>AccessKey ID</th><th>用途</th><th>状态</th><th>创建时间</th><th>最近同步</th><th>操作</th>
+          </tr></thead>
+          <tbody id="js-tbody"></tbody>
+        </table>
+      </div>
+      <div class="help-text mt-8">只读 RAM 子账号即可满足 P0 监控；代操作 AK 属于 P1，需配合审批与审计。</div>
+    </div>
+
+  </main>
+</div>
+
+<script src="../assets/mock.js?v=20261112"></script>
+<script src="../assets/shell.js?v=20261112"></script>
+<script>
+Shell.render('cloud-accounts');
+
+/* ---------- 工具 ---------- */
+function shortName(full) {
+  let s = String(full || '').replace(/(科技|技术)?(集团)?有限公司$/, '');
+  const cities = ['杭州', '宁波', '苏州', '绍兴', '嘉兴', '湖州', '温州', '南京', '上海', '北京', '广州', '深圳'];
+  for (const c of cities) { if (s.startsWith(c)) { s = s.slice(c.length); break; } }
+  return s || String(full || '');
+}
+
+function computeStatus(expireAt) {
+  const d = U.daysLeft(expireAt);
+  return (d !== null && d <= 30) ? '即将到期' : '正常';
+}
+
+function statusTone(s) { return s === '正常' ? 'green' : 'orange'; }
+
+/* ---------- 列表 ---------- */
+function render() {
+  const list = DB.load().cloudAccounts;
+  const tbody = document.getElementById('js-tbody');
+  if (!list.length) {
+    tbody.innerHTML = '<tr><td colspan="8"><div class="table-empty">暂无云账号，点击右上角「绑定云账号」开始</div></td></tr>';
+    return;
+  }
+  tbody.innerHTML = list.map(a => {
+    const cust = DB.customer(a.customerId);
+    const exp = U.expireHint(a.expireAt);
+    return '<tr>' +
+      '<td><b>' + a.name + '</b></td>' +
+      '<td>' + (cust ? '<a href="customer-detail.html?id=' + cust.id + '">' + cust.name + '</a>' : '—') + '</td>' +
+      '<td class="mono">' + a.akMasked + '</td>' +
+      '<td>' + (a.purpose === '代操作(P1)' ? tag(a.purpose, 'orange') : a.purpose) + '</td>' +
+      '<td class="nowrap">' + tag(a.status, statusTone(a.status)) + ' ' + tag(exp.text, exp.tone) + '</td>' +
+      '<td class="text-tertiary">' + a.createdAt + '</td>' +
+      '<td class="text-tertiary">' + (a.lastSyncAt || '—') + '</td>' +
+      '<td><div class="ops">' +
+      '<button class="btn link" data-edit="' + a.id + '">编辑</button>' +
+      '<button class="btn link" data-sync="' + a.id + '">同步</button>' +
+      '</div></td></tr>';
+  }).join('');
+  tbody.querySelectorAll('[data-edit]').forEach(el => el.addEventListener('click', () => editModal(el.dataset.edit)));
+  tbody.querySelectorAll('[data-sync]').forEach(el => el.addEventListener('click', () => {
+    Toast.show('已触发该账号同步（演示）：ECS/域名/证书/OSS 四类接口 upsert 完成', 'info');
+  }));
+}
+
+/* ---------- 客户授权指引 ---------- */
+const GUIDE_TEXT = [
+  '【云账号授权指引（客户版）】',
+  '1. 登录阿里云控制台，进入 RAM 访问控制，创建子账号 ops-readonly（仅只读，勾选 OpenAPI 调用访问）。',
+  '2. 附加系统策略：AliyunECSReadonlyAccess、AliyunOSSReadOnlyAccess。',
+  '3. 新建自定义只读策略，覆盖域名（Domain）与 SSL 证书（SSL Certificates）查询接口，并附加到该子账号。',
+  '4. 为该子账号创建 AccessKey（AK/SK），通过安全渠道交予我方（避免明文群聊传播）。',
+  '5. 我方收到后 AES-GCM 加密落库（主密钥 AK_MASTER_KEY），后台仅显示末 4 位；您可随时在 RAM 控制台吊销并更换。',
+].join('\n');
+
+function openGuide() {
+  const item = (title, content) =>
+    '<div class="timeline-item"><div class="timeline-dot"></div><div class="timeline-content"><b>' + title + '</b>' + content + '</div></div>';
+  const body =
+    '<div class="alert info">' +
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>' +
+    '<div>将以下指引发给客户管理员，按步骤创建<b>只读</b> RAM 子账号并交付 AK/SK 即可，无需提供主账号。</div></div>' +
+    '<div class="timeline mt-16">' +
+    item('创建 RAM 子账号', '：登录阿里云控制台 → RAM 访问控制 → 创建用户 <span class="mono">ops-readonly</span>，勾选「OpenAPI 调用访问」，不授予控制台登录。') +
+    item('附加系统策略', '：<span class="mono">AliyunECSReadonlyAccess</span>、<span class="mono">AliyunOSSReadOnlyAccess</span>。') +
+    item('自定义只读策略', '：覆盖域名（Domain）与证书（SSL Certificates）查询接口，附加到该子账号。') +
+    item('创建 AccessKey', '：为该子账号生成 AK/SK，通过安全渠道交予我方。') +
+    item('我方落库', '：AES-GCM 加密存储（主密钥 <span class="mono">AK_MASTER_KEY</span>），后台仅显示末 4 位；可随时在 RAM 控制台吊销。') +
+    '</div>';
+  const foot = '<button class="btn" onclick="Modal.close()">关闭</button>' +
+    '<button class="btn primary" id="js-copy-guide">' + ICONS.copy + '复制指引文案</button>';
+  Modal.open({ title: '客户授权指引 · 只读 AK 交付', body, foot, wide: true });
+  document.getElementById('js-copy-guide').addEventListener('click', () => {
+    copyText(GUIDE_TEXT, '指引文案已复制，可直接发给客户');
+  });
+}
+
+document.getElementById('js-guide').addEventListener('click', openGuide);
+
+/* ---------- 绑定云账号 ---------- */
+document.getElementById('js-bind').addEventListener('click', () => {
+  const db = DB.load();
+  const body =
+    '<div class="form">' +
+    '<div class="form-item"><label class="form-label required">客户</label><div class="form-control"><select class="select" id="js-a-cust">' +
+    db.customers.map(c => '<option value="' + c.id + '">' + c.name + '</option>').join('') +
+    '</select></div></div>' +
+    '<div class="form-item"><label class="form-label required">AccessKey ID</label><div class="form-control"><input class="input mono" id="js-a-ak" placeholder="客户 RAM 子账号的 AccessKey ID（LTAI 开头）"></div></div>' +
+    '<div class="form-item"><label class="form-label required">AccessKey Secret</label><div class="form-control"><input class="input" type="password" id="js-a-sk" placeholder="仅在提交时加密，建议交付后提醒客户吊销重发渠道"><div class="tip">提交后立即加密，数据库不存明文</div></div></div>' +
+    '<div class="form-item"><label class="form-label required">用途</label><div class="form-control"><select class="select" id="js-a-purpose"><option>资源与费用监控</option><option>代操作(P1)</option></select><div class="tip">只读监控即满足 P0；代操作属 P1，需配合审批与审计</div></div></div>' +
+    '<div class="form-item"><label class="form-label">有效期</label><div class="form-control"><input class="input" type="date" id="js-a-expire" value="2027-11-12"><div class="tip">到期前 30 / 7 / 1 天触发「认证(AK)到期」提醒，建议不超过一年并定期轮换</div></div></div>' +
+    '</div>';
+  const foot = '<button class="btn" data-act="cancel">取消</button><button class="btn primary" data-act="save">绑定并加密保存</button>';
+  const mask = Modal.open({ title: '绑定云账号', body, foot, wide: true });
+
+  mask.querySelector('[data-act="cancel"]').addEventListener('click', () => Modal.close());
+  mask.querySelector('[data-act="save"]').addEventListener('click', () => {
+    const custId = mask.querySelector('#js-a-cust').value;
+    const ak = mask.querySelector('#js-a-ak').value.trim();
+    const sk = mask.querySelector('#js-a-sk').value;
+    const purpose = mask.querySelector('#js-a-purpose').value;
+    const expire = mask.querySelector('#js-a-expire').value || '—';
+    if (!custId || !ak || !sk) { Toast.show('请填写客户、AccessKey ID 与 AccessKey Secret', 'warning'); return; }
+    if (ak.length < 8) { Toast.show('AccessKey ID 格式不正确（长度不足）', 'warning'); return; }
+    const db2 = DB.load();
+    const cust = DB.customer(custId);
+    const name = shortName(cust ? cust.name : '') + '-' + (purpose === '代操作(P1)' ? '代操作' : '只读监控');
+    const akMasked = 'LTAI5t' + U.genCode().slice(0, 4) + '****' + ak.slice(-4);
+    const id = 'A' + (db2.cloudAccounts.reduce((m, a) => Math.max(m, +String(a.id).slice(1)), 0) + 1);
+    db2.cloudAccounts.push({
+      id, customerId: custId, name, akMasked, purpose,
+      status: computeStatus(expire), createdAt: TODAY, lastSyncAt: '—', expireAt: expire,
+    });
+    db2.auditLogs.unshift({ id: 'G' + (Date.now() % 100000), time: U.now(), user: '当前用户', action: 'AK 新增', target: name, detail: 'AK/SK 加密落库，仅末 4 位可见' });
+    DB.persist(db2);
+    Modal.close();
+    Toast.show('云账号已绑定：AK/SK 已加密落库，仅末 4 位可见');
+    render();
+  });
+});
+
+/* ---------- 编辑云账号 ---------- */
+function editModal(id) {
+  const a = DB.load().cloudAccounts.find(x => x.id === id);
+  if (!a) return;
+  const body =
+    '<div class="form">' +
+    '<div class="form-item"><label class="form-label required">账号名</label><div class="form-control"><input class="input" id="js-e-name" value="' + a.name + '"></div></div>' +
+    '<div class="form-item"><label class="form-label">用途</label><div class="form-control"><select class="select" id="js-e-purpose">' +
+    ['资源与费用监控', '代操作(P1)'].map(p => '<option' + (p === a.purpose ? ' selected' : '') + '>' + p + '</option>').join('') +
+    '</select></div></div>' +
+    '<div class="form-item"><label class="form-label">有效期</label><div class="form-control"><input class="input" type="date" id="js-e-expire" value="' + (a.expireAt === '—' ? '' : a.expireAt) + '"><div class="tip">到期前 30 / 7 / 1 天触发「认证(AK)到期」提醒</div></div></div>' +
+    '</div>';
+  const foot = '<button class="btn" data-act="cancel">取消</button><button class="btn primary" data-act="save">保存</button>';
+  const mask = Modal.open({ title: '编辑云账号 · ' + a.akMasked, body, foot });
+  mask.querySelector('[data-act="cancel"]').addEventListener('click', () => Modal.close());
+  mask.querySelector('[data-act="save"]').addEventListener('click', () => {
+    const name = mask.querySelector('#js-e-name').value.trim();
+    if (!name) { Toast.show('账号名不能为空', 'warning'); return; }
+    const db = DB.load();
+    const acc = db.cloudAccounts.find(x => x.id === id);
+    acc.name = name;
+    acc.purpose = mask.querySelector('#js-e-purpose').value;
+    acc.expireAt = mask.querySelector('#js-e-expire').value || '—';
+    acc.status = computeStatus(acc.expireAt);
+    db.auditLogs.unshift({ id: 'G' + (Date.now() % 100000), time: U.now(), user: '当前用户', action: 'AK 编辑', target: name, detail: '更新名称 / 用途 / 有效期' });
+    DB.persist(db);
+    Modal.close();
+    Toast.show('云账号已更新');
+    render();
+  });
+}
+
+render();
+</script>
+</body>
+</html>

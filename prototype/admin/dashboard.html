@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>工作台 · 客户全生命周期系统</title>
+<link rel="stylesheet" href="../assets/base.css?v=20261112">
+</head>
+<body class="app">
+<aside class="sidebar" id="js-sidebar"></aside>
+<div class="main">
+  <header class="topbar" id="js-topbar"></header>
+  <main class="content" id="js-page"></main>
+</div>
+
+<script src="../assets/mock.js?v=20261112"></script>
+<script src="../assets/shell.js?v=20261112"></script>
+<script>
+Shell.render('dashboard');
+
+const ROLE_NAME = { admin: '柯总', sales: '王雪', pm: '李达', support: '赵磊' };
+const ALERT_TYPE_TONE = { '云资源到期': 'orange', '资源用量超阈值': 'red', '认证(AK)到期': 'purple', '年服务费到期': 'cyan' };
+
+function render() {
+  const db = DB.load();
+  const role = ROLES[db.session.role] || ROLES.admin;
+  const who = ROLE_NAME[role.id] || role.name;
+
+  /* ---------- 实时统计 ---------- */
+  const followLeads    = db.leads.filter(l => l.status === 'follow');
+  const activeProjects = db.projects.filter(p => p.status === '进行中');
+  const expiringRes    = db.cloudResources.filter(r => ['red', 'orange'].includes(U.expireHint(r.expireAt).tone));
+  const redResCount    = db.cloudResources.filter(r => U.expireHint(r.expireAt).tone === 'red').length;
+  const pendingAlerts  = DB.pendingAlerts();
+  const pendingTickets = db.tickets.filter(t => t.status === '待处理');
+  const workingTickets = db.tickets.filter(t => t.status === '待处理' || t.status === '处理中');
+  const todoCount      = followLeads.length + pendingAlerts.length + pendingTickets.length;
+
+  const stats = [
+    { icon: 'target', tone: 'tone-blue',   value: followLeads.length,    label: '待跟进线索',       foot: 'A 级 ' + followLeads.filter(l => l.level === 'A').length + ' 条', href: 'leads.html' },
+    { icon: 'folder', tone: 'tone-cyan',   value: activeProjects.length, label: '进行中项目',       foot: '待交付 ' + db.projects.filter(p => p.status === '待交付').length + ' 个', href: 'projects.html' },
+    { icon: 'cloud',  tone: 'tone-orange', value: expiringRes.length,    label: '30 天内到期云资源', foot: '红档 ' + redResCount + ' · 橙档 ' + (expiringRes.length - redResCount), href: 'cloud-resources.html' },
+    { icon: 'bell',   tone: 'tone-red',    value: pendingAlerts.length,  label: '待认领提醒',       foot: '覆盖 ' + new Set(pendingAlerts.map(a => a.customerId)).size + ' 个客户', href: 'alert-records.html' },
+    { icon: 'ticket', tone: 'tone-purple', value: pendingTickets.length, label: '待处理工单',       foot: '另有处理中 ' + (workingTickets.length - pendingTickets.length) + ' 单', href: 'tickets.html' },
+  ];
+
+  /* ---------- 今日提醒 ---------- */
+  const alertCard =
+    '<div class="card"><div class="card-title">今日提醒<span class="extra"><a href="alert-records.html">全部提醒 →</a></span></div>' +
+    '<div class="todo-list">' +
+    (pendingAlerts.length ? pendingAlerts.map(a => {
+      const dl = a.daysLeft != null ? '剩 ' + a.daysLeft + ' 天' : '按阈值触发';
+      return '<a class="todo-item" href="alert-records.html" style="color:inherit">' +
+        tag(a.type, ALERT_TYPE_TONE[a.type] || 'gray') +
+        '<div class="grow"><div class="title ellipsis">' + a.objectName + '</div>' +
+        '<div class="meta">' + a.level + ' · ' + dl + ' · ' + a.channel + '</div></div>' +
+        icon('arrowRight') + '</a>';
+    }).join('') : '<div class="empty" style="padding:24px"><div class="empty-desc">暂无待认领提醒</div></div>') +
+    '</div></div>';
+
+  /* ---------- 待处理工单 ---------- */
+  const ticketCard =
+    '<div class="card" style="margin-top:0"><div class="card-title">待处理工单<span class="extra"><a href="tickets.html">全部工单 →</a></span></div>' +
+    '<div class="todo-list">' +
+    (workingTickets.length ? workingTickets.map(t => {
+      const [tone, text] = U.ticketStatusTag(t.status);
+      return '<a class="todo-item" href="tickets.html" style="color:inherit">' +
+        tag(text, tone) +
+        '<div class="grow"><div class="title ellipsis">' + t.title + '</div>' +
+        '<div class="meta">' + t.projectName + ' · ' + (t.assignee || '未指派') + ' · ' + t.createdAt + '</div></div>' +
+        icon('arrowRight') + '</a>';
+    }).join('') : '<div class="empty" style="padding:24px"><div class="empty-desc">暂无待处理 / 处理中工单</div></div>') +
+    '</div></div>';
+
+  /* ---------- 资料未齐项目 ---------- */
+  const unfinished = activeProjects.filter(p => (p.checklist || []).some(i => i.status !== '已确认'));
+  const checkCard =
+    '<div class="card"><div class="card-title">资料未齐项目<span class="extra help-text">进行中且清单存在未确认项</span></div>' +
+    (unfinished.length ? '<div class="todo-list">' + unfinished.map(p => {
+      const total = (p.checklist || []).length;
+      const confirmed = (p.checklist || []).filter(i => i.status === '已确认').length;
+      const pct = total ? Math.round(confirmed / total * 100) : 0;
+      const cust = DB.customer(p.customerId);
+      return '<a class="todo-item" href="project-detail.html?id=' + p.id + '" style="color:inherit">' +
+        '<div class="grow"><div class="title">' + p.name +
+        ' <span class="help-text">' + (cust ? cust.name : p.customerId) + ' · 缺 ' + (total - confirmed) + ' 项</span></div>' +
+        '<div class="progress" style="margin-top:6px"><div class="progress-track">' +
+        '<div class="progress-fill' + (pct >= 100 ? ' success' : '') + '" style="width:' + pct + '%"></div></div>' +
+        '<span class="progress-num">' + confirmed + '/' + total + '</span></div></div>' +
+        icon('arrowRight') + '</a>';
+    }).join('') + '</div>' : '<div class="empty" style="padding:24px"><div class="empty-desc">进行中项目的资料清单均已确认</div></div>') +
+    '</div>';
+
+  /* ---------- 推荐走查路线（PRD 主线 6 步） ---------- */
+  const routes = [
+    ['录入线索，自动查重', '手机号精确 + 公司名模糊命中可合并', 'leads.html'],
+    ['转化线索生成客户档案', '自动建户并预登记联系人', 'leads.html'],
+    ['新建项目，按形态生成资料清单', '外网网页 / 小程序 / 云资源模板', 'projects.html'],
+    ['双通道收集资料', '客户小程序上传 + 外发链接免登录提交', '../collect/index.html'],
+    ['缺失校验通过后置「待交付」', '红线：清单未全部确认不能交付', 'project-detail.html?id=P4'],
+    ['提醒认领与工单处理', '到期 / 阈值提醒认领跟进，工单闭环', 'alert-records.html'],
+  ];
+  const routeCard =
+    '<div class="card" style="margin-top:0"><div class="card-title">推荐走查路线<span class="extra help-text">按 PRD 主线 · 6 步</span></div>' +
+    routes.map((r, i) =>
+      '<div style="display:flex;gap:10px;padding:8px 0;align-items:flex-start">' +
+      '<span style="display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--primary-bg);color:var(--primary);font-size:12px;font-weight:600;flex-shrink:0;margin-top:2px">' + (i + 1) + '</span>' +
+      '<div style="font-size:13px;line-height:1.6"><b>' + r[0] + '</b> <span class="help-text">' + r[1] + '</span> <a href="' + r[2] + '">前往 →</a></div>' +
+      '</div>').join('') +
+    '</div>';
+
+  document.getElementById('js-page').innerHTML =
+    '<div class="page-header">' +
+    '  <div>' +
+    '    <h1>' + who + '，今天有 <span class="text-primary">' + todoCount + '</span> 件事要处理</h1>' +
+    '    <div class="sub">工作台 · 演示基准日 ' + TODAY + '（周四） · 数字实时计算自浏览器演示数据</div>' +
+    '  </div>' +
+    '</div>' +
+
+    '<div class="stat-grid mb-16">' +
+    stats.map(s =>
+      '<a class="stat-card" href="' + s.href + '" style="color:inherit">' +
+      '<div class="stat-icon ' + s.tone + '">' + ICONS[s.icon] + '</div>' +
+      '<div><div class="stat-value">' + s.value + '</div>' +
+      '<div class="stat-label">' + s.label + '</div>' +
+      '<div class="stat-foot">' + s.foot + '</div></div></a>').join('') +
+    '</div>' +
+
+    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:16px">' +
+    alertCard + ticketCard + '</div>' +
+
+    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:16px;margin-top:16px">' +
+    checkCard + routeCard + '</div>' +
+
+    '<div class="help-text" style="margin-top:20px">说明：P0 版不含数据看板，内部经营看板规划为 P1 · F23；本页为轻量工作台，仅聚合待办入口与走查路线。</div>';
+}
+
+render();
+</script>
+</body>
+</html>

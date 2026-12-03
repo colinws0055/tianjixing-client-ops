@@ -1,0 +1,160 @@
+.tickets {
+  min-height: 100vh;
+  padding: 24px 24px 48px;
+  background-color: #f5f6f7;
+  box-sizing: border-box;
+
+  &__bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 24px 8px;
+  }
+
+  &__title {
+    font-size: 36px;
+    font-weight: 600;
+    color: #333;
+  }
+
+  &__actions {
+    display: flex;
+    align-items: center;
+  }
+
+  &__action {
+    margin-left: 16px;
+    font-size: 26px;
+    color: #666;
+    padding: 8px 24px;
+    border: 1px solid #d9d9d9;
+    border-radius: 32px;
+    background-color: #fff;
+
+    &--primary {
+      color: #07c160;
+      border-color: #07c160;
+    }
+  }
+
+  &__form {
+    margin-top: 8px;
+    padding: 32px;
+    background-color: #fff;
+    border-radius: 16px;
+  }
+
+  &__field {
+    & + & {
+      margin-top: 24px;
+    }
+  }
+
+  &__label {
+    display: block;
+    font-size: 26px;
+    color: #666;
+    margin-bottom: 12px;
+  }
+
+  &__input,
+  &__textarea,
+  &__picker {
+    width: 100%;
+    font-size: 28px;
+    color: #333;
+    background-color: #f5f6f7;
+    border-radius: 8px;
+    padding: 16px 20px;
+    box-sizing: border-box;
+  }
+
+  &__textarea {
+    height: 200px;
+  }
+
+  &__placeholder {
+    color: #bbb;
+  }
+
+  &__submit {
+    margin-top: 32px;
+    width: 100%;
+    color: #fff;
+    background-color: #07c160;
+
+    &::after {
+      border: none;
+    }
+  }
+
+  &__tip {
+    margin-top: 200px;
+    font-size: 28px;
+    color: #999;
+    text-align: center;
+  }
+
+  &__item {
+    margin-top: 24px;
+    padding: 32px;
+    background-color: #fff;
+    border-radius: 16px;
+  }
+
+  &__item-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  &__name {
+    font-size: 30px;
+    font-weight: 600;
+    color: #333;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &__badge {
+    flex-shrink: 0;
+    margin-left: 16px;
+    font-size: 24px;
+    border-radius: 8px;
+    padding: 4px 16px;
+
+    // 三色徽标：待处理=橙、处理中=蓝、已关闭=灰
+    &--pending {
+      color: #fa8c16;
+      background-color: #fff7e8;
+    }
+
+    &--processing {
+      color: #1677ff;
+      background-color: #e8f1ff;
+    }
+
+    &--closed {
+      color: #999;
+      background-color: #f2f2f2;
+    }
+  }
+
+  &__item-foot {
+    margin-top: 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  &__time {
+    font-size: 24px;
+    color: #999;
+  }
+
+  &__more {
+    font-size: 24px;
+    color: #1677ff;
+  }
+}

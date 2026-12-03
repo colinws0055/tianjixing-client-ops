@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>提醒记录 · 客户全生命周期系统</title>
+<link rel="stylesheet" href="../assets/base.css?v=20261112">
+</head>
+<body class="app">
+<aside class="sidebar" id="js-sidebar"></aside>
+<div class="main">
+  <header class="topbar" id="js-topbar"></header>
+  <main class="content">
+
+    <div class="page-header">
+      <div>
+        <h1>提醒记录</h1>
+        <div class="sub">引擎发送记录与认领闭环 · 认领后同类事件静默（PRD F18）</div>
+      </div>
+    </div>
+
+    <div class="alert info mb-16">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>
+      <div>演示数据中 <b>AL7 已认领（30 天档）</b>，因此蓝湾 ECS 后续 7 天 / 1 天档仍按未认领事件发送；<b>AL8</b> 认领后置为 muted（已静默），仅保留处理备注。</div>
+    </div>
+
+    <div class="stat-grid mb-16" id="js-stats"></div>
+
+    <div class="card">
+      <div class="tabs" id="js-tabs">
+        <button class="tab active" data-tab="">全部</button>
+        <button class="tab" data-tab="pending">待认领</button>
+        <button class="tab" data-tab="claimed">已认领</button>
+        <button class="tab" data-tab="muted">已静默</button>
+      </div>
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr>
+            <th>发送时间</th><th>类型</th><th>提醒对象</th><th>档位</th><th>剩余天数</th><th>幂等键</th><th>状态</th><th>操作</th>
+          </tr></thead>
+          <tbody id="js-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script src="../assets/mock.js?v=20261112"></script>
+<script src="../assets/shell.js?v=20261112"></script>
+<script>
+Shell.render('alert-records');
+
+/* 档位 → 标签配色：1天档=red / 7天档=orange / 30天档=blue / 阈值80%=purple */
+const LEVEL_TAG = { '1天档': 'red', '7天档': 'orange', '30天档': 'blue', '阈值80%': 'purple' };
+let curTab = '';
+
+function statCard(tone, ic, val, label, foot) {
+  return '<div class="stat-card"><div class="stat-icon ' + tone + '">' + ICONS[ic] + '</div>' +
+    '<div><div class="stat-value">' + val + '</div><div class="stat-label">' + label + '</div><div class="stat-foot">' + foot + '</div></div></div>';
+}
+
+/* ---------- 渲染：统计卡 + 表格 ---------- */
+function render() {
+  const records = DB.load().alertRecords;
+  const count = s => records.filter(r => r.status === s).length;
+  document.getElementById('js-stats').innerHTML =
+    statCard('tone-red', 'bell', count('pending'), '待认领', '命中档位，待人工跟进') +
+    statCard('tone-green', 'checkCircle', count('claimed'), '已认领', '认领人已介入处理') +
+    statCard('tone-cyan', 'inbox', count('muted'), '已静默', '同类事件不再发送');
+
+  const list = records.filter(r => !curTab || r.status === curTab);
+  const tbody = document.getElementById('js-tbody');
+  if (!list.length) { tbody.innerHTML = '<tr><td colspan="8"><div class="table-empty">没有符合条件的提醒记录</div></td></tr>'; return; }
+
+  tbody.innerHTML = list.map(r => {
+    const [sTone, sText] = U.alertStatusTag(r.status);
+    const cust = DB.customer(r.customerId);
+    return '<tr>' +
+      '<td class="text-tertiary nowrap">' + (r.sentAt || '—') + '</td>' +
+      '<td class="nowrap">' + r.type + '</td>' +
+      '<td><b>' + r.objectName + '</b><div class="help-text">' + (cust ? cust.name : (r.customerId || '—')) + '</div></td>' +
+      '<td>' + tag(r.level, LEVEL_TAG[r.level] || 'gray') + '</td>' +
+      '<td class="nowrap">' + (r.daysLeft != null ? '剩 ' + r.daysLeft + ' 天' : '<span class="text-tertiary">—</span>') + '</td>' +
+      '<td><span class="mono help-text">' + (r.idemKey || '—') + '</span></td>' +
+      '<td>' + tag(sText, sTone) + '</td>' +
+      '<td><div class="ops">' +
+      (r.status === 'pending' ? '<button class="btn sm danger" data-claim="' + r.id + '">认领</button>' : '') +
+      '<button class="btn link" data-detail="' + r.id + '">详情</button>' +
+      '</div></td></tr>';
+  }).join('');
+
+  tbody.querySelectorAll('[data-claim]').forEach(el => el.addEventListener('click', () => claim(el.dataset.claim)));
+  tbody.querySelectorAll('[data-detail]').forEach(el => el.addEventListener('click', () => openDetail(el.dataset.detail)));
+}
+
+/* ---------- Tabs 切换 ---------- */
+document.querySelectorAll('#js-tabs .tab').forEach(t => t.addEventListener('click', () => {
+  document.querySelectorAll('#js-tabs .tab').forEach(x => x.classList.remove('active'));
+  t.classList.add('active');
+  curTab = t.dataset.tab;
+  render();
+}));
+
+/* ---------- 认领（F18：认领后同类事件静默） ---------- */
+function claim(id) {
+  const r = DB.load().alertRecords.find(x => x.id === id);
+  if (!r) return;
+  confirmDialog(
+    '认领 <b>' + r.objectName + '</b> 的这条提醒？<br><span class="help-text">认领后该对象同类提醒全部静默，后续档位不再发送。幂等键保持不变。</span>',
+    () => {
+      const db = DB.load();
+      const rec = db.alertRecords.find(x => x.id === id);
+      if (!rec) return;
+      rec.status = 'claimed';
+      rec.claimedBy = '当前用户';
+      rec.claimedAt = U.now();
+      db.auditLogs.unshift({ id: 'G' + (Date.now() % 100000), time: U.now(), user: '当前用户', action: '认领提醒', target: rec.idemKey, detail: 'pending → claimed（' + rec.objectName + '，同类事件静默）' });
+      DB.persist(db);
+      Toast.show('已认领并静默该对象同类提醒', 'success');
+      render();
+    }, '确认认领');
+}
+
+/* ---------- 详情抽屉 ---------- */
+function openDetail(id) {
+  const r = DB.load().alertRecords.find(x => x.id === id);
+  if (!r) return;
+  const [sTone, sText] = U.alertStatusTag(r.status);
+  const cust = DB.customer(r.customerId);
+  const descItem = (k, v) => '<div class="desc-item"><span class="desc-label">' + k + '</span><span class="desc-value">' + v + '</span></div>';
+  const body =
+    '<div class="desc">' +
+    descItem('提醒类型', r.type) +
+    descItem('提醒对象', '<b>' + r.objectName + '</b>') +
+    descItem('归属客户', cust ? '<a href="customer-detail.html?id=' + cust.id + '">' + cust.name + '</a>' : (r.customerId || '—')) +
+    descItem('档位', tag(r.level, LEVEL_TAG[r.level] || 'gray')) +
+    descItem('剩余天数', r.daysLeft != null ? '剩 ' + r.daysLeft + ' 天' : '—') +
+    descItem('当前状态', tag(sText, sTone)) +
+    descItem('发送通道', '<span class="flex">' + icon('robot') + '<span>' + r.channel + ' · 企微机器人</span></span>') +
+    descItem('幂等键', '<span class="mono">' + (r.idemKey || '—') + '</span>') +
+    descItem('认领人', r.claimedBy || '—') +
+    descItem('认领时间', r.claimedAt || '—') +
+    '</div>' +
+    '<div class="card-title mt-24">处理时间线</div>' +
+    '<div class="timeline">' +
+    '<div class="timeline-item"><div class="timeline-dot"></div><div class="timeline-time">' + (r.sentAt || '—') + ' · 系统·提醒引擎</div><div class="timeline-content">提醒已发送至「' + r.channel + '」企微群</div></div>' +
+    (r.claimedAt
+      ? '<div class="timeline-item tone-green"><div class="timeline-dot"></div><div class="timeline-time">' + r.claimedAt + ' · ' + (r.claimedBy || '—') + '</div><div class="timeline-content">已认领，该对象同类提醒全部静默</div></div>'
+      : '<div class="timeline-item tone-red"><div class="timeline-dot"></div><div class="timeline-time">当前</div><div class="timeline-content">待认领：后续档位将继续按事件发送</div></div>') +
+    (r.note ? '<div class="timeline-item tone-gray"><div class="timeline-dot"></div><div class="timeline-time">处理备注</div><div class="timeline-content">' + r.note + '</div></div>' : '') +
+    '</div>' +
+    '<div class="alert info mt-24"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg><div><b>幂等与静默机制：</b>事件键 = 类型:对象ID:档位，数据库唯一约束保证同键不重发；对象认领后，其同类事件（全部档位）自动静默，避免重复打扰。</div></div>';
+  Drawer.open({ title: '提醒详情 · ' + r.id, body, foot: '<button class="btn" onclick="Drawer.close()">关闭</button>' });
+}
+
+render();
+</script>
+</body>
+</html>

@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>数据导入 · 客户全生命周期系统</title>
+<link rel="stylesheet" href="../assets/base.css?v=20261112">
+<style>
+.dz { margin-top: 4px; border: 1.5px dashed var(--border); border-radius: var(--radius-lg); padding: 26px 16px; text-align: center; cursor: pointer; transition: border-color .2s, background .2s; }
+.dz:hover { border-color: var(--primary); background: #fafcff; }
+.dz svg { width: 30px; height: 30px; color: var(--primary); margin-bottom: 6px; }
+.dz b { font-size: 14px; }
+</style>
+</head>
+<body class="app">
+<aside class="sidebar" id="js-sidebar"></aside>
+<div class="main">
+  <header class="topbar" id="js-topbar"></header>
+  <main class="content">
+
+    <div class="page-header">
+      <div>
+        <h1>数据导入</h1>
+        <div class="sub">Excel 批量导入线索 / 客户 / 合同 / 云资源台账，先校验、后确认写入</div>
+      </div>
+    </div>
+
+    <div class="alert warning mb-16">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg>
+      <div><b>导入不会直接生效到业务表：</b>校验通过的行进入「待确认清单」，勾选确认后才正式写入（原型简化为模拟结果展示）。线索导入会经过与手工录入相同的查重规则（公司名模糊 + 手机号精确）。</div>
+    </div>
+
+    <div class="card">
+      <div class="tabs" id="js-tabs">
+        <button class="tab active" data-tab="leads">线索</button>
+        <button class="tab" data-tab="customers">客户</button>
+        <button class="tab" data-tab="contracts">合同</button>
+        <button class="tab" data-tab="cloud">云资源台账（一次性存量导入）</button>
+      </div>
+      <div id="js-tab-body"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">导入历史</div>
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th>时间</th><th>操作人</th><th>类型</th><th>结果摘要</th></tr></thead>
+          <tbody>
+            <tr><td class="text-tertiary nowrap">2026-11-10 14:20</td><td>王雪</td><td>线索导入</td><td>成功 46 · 查重命中 2 · 失败 2（批次 IMP-20261110-01）</td></tr>
+            <tr><td class="text-tertiary nowrap">2026-11-05 10:05</td><td>李达</td><td>客户导入</td><td>成功 19 · 失败 1（批次 IMP-20261105-02）</td></tr>
+            <tr><td class="text-tertiary nowrap">2026-10-28 16:40</td><td>王雪</td><td>合同导入</td><td>成功 13 · 失败 2（批次 IMP-20261028-01）</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="help-text mt-8">真实系统会持久化每次导入批次（批次号、操作人、成功 / 失败行数与失败行回执文件），支持追溯与失败重导；原型中为静态示例。</div>
+    </div>
+
+  </main>
+</div>
+
+<script src="../assets/mock.js?v=20261112"></script>
+<script src="../assets/shell.js?v=20261112"></script>
+<script>
+Shell.render('import');
+
+const TYPES = {
+  leads: {
+    label: '线索', file: '线索导入模板.xlsx', total: 50, ok: 46, dup: 2,
+    view: 'leads.html', viewText: '去线索页查看与合并',
+    dups: [
+      { company: '杭州锦绣餐饮集团有限公司', phone: '13857102233', note: '与 L1 手机号一致，已跳过，可去线索页合并' },
+      { company: '嘉兴恒通商贸', phone: '13732335544', note: '与 L7 手机号一致，已跳过' },
+    ],
+    fails: [
+      { row: '行 12', field: '手机号', reason: '手机号格式错误（位数不足）' },
+      { row: '行 31', field: '意向等级', reason: '超出枚举范围' },
+    ],
+  },
+  customers: {
+    label: '客户', file: '客户导入模板.xlsx', total: 20, ok: 19,
+    view: 'customers.html', viewText: '去客户档案页查看',
+    dups: null,
+    fails: [
+      { row: '行 8', field: '行业分类', reason: '行业分类不存在' },
+    ],
+  },
+  contracts: {
+    label: '合同', file: '合同导入模板.xlsx', total: 15, ok: 13,
+    view: 'customers.html', viewText: '去客户档案页查看合同',
+    dups: null,
+    fails: [
+      { row: '行 3', field: '客户名称', reason: '客户不存在' },
+      { row: '行 9', field: '合同金额', reason: '金额格式错误' },
+    ],
+  },
+  cloud: {
+    label: '云资源台账', file: '云资源台账导入模板.xlsx', total: 30, ok: 28,
+    view: 'cloud-resources.html', viewText: '去云资源列表页查看',
+    dups: null,
+    fails: [
+      { row: '行 5', field: '资源类型', reason: '资源类型不支持' },
+      { row: '行 17', field: '到期日期', reason: '到期日期格式错误' },
+    ],
+  },
+};
+
+let curTab = 'leads';
+const phases = { leads: 0, customers: 0, contracts: 0, cloud: 0 }; /* 0 未开始 / 1 已下载模板 / 2 导入中 / 3 已完成 */
+let running = false;
+let timer = null;
+
+/* ---------- 步骤条 ---------- */
+function stepsHtml(phase) {
+  const names = ['下载模板', '上传文件', '校验与导入'];
+  return '<div class="steps">' + names.map((n, i) => {
+    const cls = i < phase ? 'done' : (i === phase ? 'cur' : '');
+    const dot = i < phase ? ICONS.check : String(i + 1);
+    return '<div class="step ' + cls + '"><div class="step-dot">' + dot + '</div>' +
+      '<span class="step-name">' + n + '</span>' +
+      (i < names.length - 1 ? '<div class="step-line"></div>' : '') + '</div>';
+  }).join('') + '</div>';
+}
+
+/* ---------- 结果面板 ---------- */
+function resultHtml(T) {
+  const dupCount = T.dups ? T.dups.length : 0;
+  let html =
+    '<div class="alert success mt-16">' +
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 5-6"/></svg>' +
+    '<div><b>模拟导入完成：</b>共 ' + T.total + ' 条 · 成功 ' + T.ok + ' 条' +
+    (dupCount ? ' · 查重命中 ' + dupCount + ' 条' : '') +
+    ' · 校验失败 ' + T.fails.length + ' 条。' +
+    '<div class="help-text">成功的行已进入「待确认清单」，勾选确认后才正式写入业务表（原型简化为模拟结果）。</div></div></div>';
+
+  if (T.dups) {
+    html += '<div class="card-title mt-16">查重命中（' + dupCount + '）</div>' +
+      '<div class="table-wrap"><table class="table"><thead><tr><th>公司名称</th><th>手机号</th><th>查重说明</th></tr></thead><tbody>' +
+      T.dups.map(d => '<tr><td>' + d.company + '</td><td class="mono">' + d.phone + '</td><td class="text-warning">' + d.note + '</td></tr>').join('') +
+      '</tbody></table></div>';
+  }
+
+  html += '<div class="card-title mt-16">校验失败（' + T.fails.length + '）</div>' +
+    '<div class="table-wrap"><table class="table"><thead><tr><th>行号</th><th>字段</th><th>失败原因</th></tr></thead><tbody>' +
+    T.fails.map(f => '<tr><td class="mono">' + f.row + '</td><td>' + f.field + '</td><td class="text-error">' + f.reason + '</td></tr>').join('') +
+    '</tbody></table></div>' +
+    '<div class="flex mt-16">' +
+    '<button class="btn" id="js-receipt">' + ICONS.download + '下载失败行回执</button>' +
+    '<a class="btn" href="' + T.view + '">' + ICONS.external + T.viewText + '</a>' +
+    '</div>';
+  return html;
+}
+
+/* ---------- 渲染当前 Tab ---------- */
+function renderTab() {
+  const T = TYPES[curTab];
+  const phase = phases[curTab];
+  const busy = running;
+  const zone = document.getElementById('js-tab-body');
+  zone.innerHTML =
+    stepsHtml(phase) +
+    '<div class="flex">' +
+    '<button class="btn" id="js-tpl"' + (busy ? ' disabled' : '') + '>' + ICONS.download + '下载导入模板</button>' +
+    '<span class="help-text">模板含字段说明、必填标识与枚举取值，按模板填列可提高校验通过率</span>' +
+    '</div>' +
+    '<div class="dz" id="js-dz">' +
+    ICONS.upload +
+    '<div><b>点击或拖拽文件到此处上传</b></div>' +
+    '<div class="help-text">支持 .xlsx / .csv，单文件不超过 5MB · 演示模式无需真实文件</div>' +
+    '</div>' +
+    '<div class="mt-16 flex">' +
+    '<button class="btn primary" id="js-run"' + (busy ? ' disabled' : '') + '>' + ICONS.upload + '用样例数据模拟导入</button>' +
+    (phase >= 1 && !busy && phase < 3 ? '<span class="help-text">模板已就绪，可直接模拟导入</span>' : '') +
+    '</div>' +
+    (busy ? '<div class="mt-16"><div class="progress"><div class="progress-track"><div class="progress-fill" id="js-progress-fill" style="width:0%"></div></div><span class="progress-num" id="js-progress-num">0%</span></div><div class="help-text mt-8">正在校验：字段类型 / 枚举取值 / 手机号与公司名查重 / 外键存在性…</div></div>' : '') +
+    (phase === 3 && !busy ? resultHtml(T) : '');
+
+  if (!busy) {
+    document.getElementById('js-tpl').addEventListener('click', () => {
+      Toast.show('模板已下载（演示）：' + T.file, 'success');
+      if (phases[curTab] < 1) { phases[curTab] = 1; renderTab(); }
+    });
+    document.getElementById('js-dz').addEventListener('click', () => {
+      Toast.show('演示模式：无需真实文件，点击下方按钮用内置样例数据模拟导入', 'info');
+    });
+    document.getElementById('js-run').addEventListener('click', runImport);
+  }
+
+  const rcp = document.getElementById('js-receipt');
+  if (rcp) rcp.addEventListener('click', () => {
+    Toast.show('失败行回执已下载（演示）：导入失败回执_' + T.label + '.xlsx', 'success');
+  });
+}
+
+/* ---------- 模拟导入（进度条约 1.2 秒） ---------- */
+function runImport() {
+  if (running) return;
+  running = true;
+  phases[curTab] = 2;
+  renderTab();
+  const tab = curTab;
+  let pct = 0;
+  timer = setInterval(() => {
+    pct += 3;
+    if (pct >= 100) {
+      pct = 100;
+      clearInterval(timer);
+      timer = null;
+      running = false;
+      phases[tab] = 3;
+      if (tab === curTab) renderTab();
+      return;
+    }
+    const fill = document.getElementById('js-progress-fill');
+    const num = document.getElementById('js-progress-num');
+    if (fill) fill.style.width = pct + '%';
+    if (num) num.textContent = pct + '%';
+  }, 36);
+}
+
+/* ---------- Tabs 切换 ---------- */
+function switchTab(key) {
+  if (key === curTab) return;
+  if (running) {
+    running = false;
+    if (phases[curTab] === 2) phases[curTab] = 0; /* 未完成的模拟作废，已完成的结果保留 */
+  }
+  curTab = key;
+  renderTab();
+}
+
+document.querySelectorAll('#js-tabs .tab').forEach(t => t.addEventListener('click', () => {
+  document.querySelectorAll('#js-tabs .tab').forEach(x => x.classList.remove('active'));
+  t.classList.add('active');
+  switchTab(t.dataset.tab);
+}));
+
+renderTab();
+</script>
+</body>
+</html>

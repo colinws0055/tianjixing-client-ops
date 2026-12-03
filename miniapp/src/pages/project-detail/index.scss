@@ -1,0 +1,140 @@
+.detail {
+  min-height: 100vh;
+  padding: 24px 24px 48px;
+  background-color: #f5f6f7;
+  box-sizing: border-box;
+
+  &__head {
+    padding: 32px;
+    background-color: #fff;
+    border-radius: 16px;
+  }
+
+  &__head-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  &__name {
+    font-size: 36px;
+    font-weight: 600;
+    color: #333;
+  }
+
+  &__status {
+    flex-shrink: 0;
+    margin-left: 16px;
+    font-size: 24px;
+    color: #1677ff;
+    background-color: #e8f1ff;
+    border-radius: 8px;
+    padding: 4px 16px;
+  }
+
+  &__forms {
+    margin-top: 20px;
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  &__section {
+    margin: 32px 8px 8px;
+    font-size: 30px;
+    font-weight: 600;
+    color: #333;
+  }
+
+  &__tip {
+    margin-top: 160px;
+    font-size: 28px;
+    color: #999;
+    text-align: center;
+  }
+
+  &__item {
+    margin-top: 20px;
+    padding: 28px 32px;
+    background-color: #fff;
+    border-radius: 16px;
+  }
+
+  &__item-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  &__item-name {
+    font-size: 30px;
+    font-weight: 600;
+    color: #333;
+  }
+
+  &__badge {
+    flex-shrink: 0;
+    margin-left: 16px;
+    font-size: 24px;
+    border-radius: 8px;
+    padding: 4px 16px;
+
+    // 三色徽标：未收集=灰、已收集=蓝、已确认=绿
+    &--pending {
+      color: #999;
+      background-color: #f2f2f2;
+    }
+
+    &--collected {
+      color: #1677ff;
+      background-color: #e8f1ff;
+    }
+
+    &--confirmed {
+      color: #07c160;
+      background-color: #e8f7ee;
+    }
+  }
+
+  &__item-form {
+    margin-top: 16px;
+  }
+
+  &__form-tag {
+    display: inline-block;
+    font-size: 22px;
+    color: #666;
+    background-color: #f2f3f5;
+    border-radius: 6px;
+    padding: 4px 12px;
+  }
+
+  &__actions {
+    margin-top: 24px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  &__btn {
+    margin: 0 16px 0 0;
+    font-size: 24px;
+    line-height: 2;
+    padding: 0 24px;
+
+    // 去掉小程序按钮默认的边框伪元素
+    &::after {
+      border: none;
+    }
+
+    &--ghost {
+      color: #1677ff;
+      background-color: #fff;
+      border: 1px solid #1677ff;
+    }
+
+    &--primary {
+      color: #fff;
+      background-color: #07c160;
+    }
+  }
+}

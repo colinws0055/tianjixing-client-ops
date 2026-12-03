@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>提醒规则 · 客户全生命周期系统</title>
+<link rel="stylesheet" href="../assets/base.css?v=20261112">
+</head>
+<body class="app">
+<aside class="sidebar" id="js-sidebar"></aside>
+<div class="main">
+  <header class="topbar" id="js-topbar"></header>
+  <main class="content">
+
+    <div class="page-header">
+      <div>
+        <h1>提醒规则</h1>
+        <div class="sub">事件分档提醒 → 企微群机器人 · 规则启停即时生效</div>
+      </div>
+      <div class="actions">
+        <button class="btn" id="js-scan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg>模拟立即扫描</button>
+      </div>
+    </div>
+
+    <div class="alert info mb-16">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>
+      <div><b>提醒引擎：</b>每日 09:00 定时扫描（可配），命中档位即向目标企微群发送机器人消息。幂等去重：事件键 = <span class="mono">类型:对象ID:档位</span>，数据库唯一约束保证同键不重发；对象被认领后，同类事件全部静默（PRD F16/F17/§6.3）。</div>
+    </div>
+
+    <div class="card">
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr>
+            <th>事件类型</th><th>启停</th><th>档位 / 阈值</th><th>目标对象</th><th>目标群（企微）</th><th>说明</th><th>操作</th>
+          </tr></thead>
+          <tbody id="js-tbody"></tbody>
+        </table>
+      </div>
+      <div class="help-text mt-16">webhook 实际地址在系统设置中维护，原型不展示真实地址；目标群仅用于演示消息路由。</div>
+    </div>
+  </main>
+</div>
+
+<script src="../assets/mock.js?v=20261112"></script>
+<script src="../assets/shell.js?v=20261112"></script>
+<script>
+Shell.render('alert-rules');
+
+/* ---------- 列表渲染 ---------- */
+function render() {
+  const rules = DB.load().alertRules;
+  const tbody = document.getElementById('js-tbody');
+  if (!rules.length) { tbody.innerHTML = '<tr><td colspan="7"><div class="table-empty">暂无提醒规则</div></td></tr>'; return; }
+
+  tbody.innerHTML = rules.map(r =>
+    '<tr>' +
+    '<td><b>' + r.type + '</b><div class="help-text mono">' + r.id + '</div></td>' +
+    '<td><label class="switch"><input type="checkbox" data-toggle="' + r.id + '"' + (r.enabled ? ' checked' : '') + ' aria-label="启停">' +
+      '<span class="track"><span class="thumb"></span></span></label></td>' +
+    '<td class="nowrap">' + r.levels + '</td>' +
+    '<td class="wrap-cell">' + r.targets + '</td>' +
+    '<td class="nowrap"><span class="flex">' + icon('robot') + '<span>' + r.webhook + '</span></span></td>' +
+    '<td class="wrap-cell text-secondary">' + r.desc + '</td>' +
+    '<td><button class="btn link" data-edit="' + r.id + '">编辑</button></td>' +
+    '</tr>').join('');
+
+  tbody.querySelectorAll('[data-toggle]').forEach(el => el.addEventListener('change', () => {
+    const db = DB.load();
+    const r = db.alertRules.find(x => x.id === el.dataset.toggle);
+    if (!r) return;
+    r.enabled = el.checked;
+    DB.persist(db);
+    Toast.show('「' + r.type + '」提醒已' + (r.enabled ? '启用' : '停用'), r.enabled ? 'success' : 'info');
+  }));
+  tbody.querySelectorAll('[data-edit]').forEach(el => el.addEventListener('click', () => openEdit(el.dataset.edit)));
+}
+
+/* ---------- 模拟立即扫描（演示性动作） ---------- */
+document.getElementById('js-scan').addEventListener('click', () => {
+  const n = DB.pendingAlerts().length;
+  Toast.show('扫描完成：' + n + ' 条命中档位，发送 ' + n + ' 条企微，幂等跳过 0 条，静默跳过 0 条', 'info');
+});
+
+/* ---------- 编辑规则 ---------- */
+function openEdit(id) {
+  const r = DB.load().alertRules.find(x => x.id === id);
+  if (!r) return;
+  const isUsage = r.type === '资源用量超阈值';
+  const thr = (String(r.levels).match(/(\d+)\s*%/) || [])[1] || '80';
+  const levelChecks = ['30', '7', '1'].map(v =>
+    '<label class="checkbox"><input type="checkbox" name="js-level" value="' + v + '"' + (String(r.levels).includes(v) ? ' checked' : '') + '> 提前 ' + v + ' 天</label>'
+  ).join('');
+
+  const body =
+    '<div class="form">' +
+    '<div class="form-item"><label class="form-label">事件类型</label><div class="form-control"><input class="input" value="' + r.type + '" disabled></div></div>' +
+    (isUsage
+      ? '<div class="form-item"><label class="form-label required">用量阈值</label><div class="form-control"><input class="input" id="js-f-thr" type="number" min="1" max="100" value="' + thr + '"><div class="tip">资源用量超过该百分比（%）时触发提醒，幂等键随阈值变化</div></div></div>'
+      : '<div class="form-item"><label class="form-label required">提醒档位</label><div class="form-control"><div style="display:flex;gap:18px;flex-wrap:wrap;padding-top:5px">' + levelChecks + '</div><div class="tip">至少勾选一档；每档生成独立事件（幂等键含档位）</div></div></div>') +
+    '<div class="form-item"><label class="form-label required">目标群</label><div class="form-control"><select class="select" id="js-f-webhook"><option>运维值班群</option><option>客户服务群</option></select></div></div>' +
+    '<div class="form-item"><label class="form-label">启用</label><div class="form-control"><label class="switch"><input type="checkbox" id="js-f-enabled"' + (r.enabled ? ' checked' : '') + '><span class="track"><span class="thumb"></span></span></label><div class="tip">停用后引擎跳过该类型，不再产生新提醒</div></div></div>' +
+    '</div>';
+  const foot = '<button class="btn" data-act="cancel">取消</button><button class="btn primary" data-act="save">保存规则</button>';
+  const mask = Modal.open({ title: '编辑提醒规则 · ' + r.type, body, foot });
+  document.getElementById('js-f-webhook').value = r.webhook;
+
+  mask.querySelector('[data-act="cancel"]').addEventListener('click', () => Modal.close());
+  mask.querySelector('[data-act="save"]').addEventListener('click', () => {
+    let levels;
+    if (isUsage) {
+      const v = parseInt(document.getElementById('js-f-thr').value, 10);
+      if (!(v >= 1 && v <= 100)) { Toast.show('请输入 1–100 之间的阈值', 'warning'); return; }
+      levels = '阈值 ' + v + '%';
+    } else {
+      const picked = [...mask.querySelectorAll('input[name="js-level"]:checked')].map(x => x.value);
+      if (!picked.length) { Toast.show('请至少勾选一个提醒档位', 'warning'); return; }
+      levels = '提前 ' + picked.join(' / ') + ' 天';
+    }
+    const db2 = DB.load();
+    const rule = db2.alertRules.find(x => x.id === id);
+    rule.levels = levels;
+    rule.webhook = document.getElementById('js-f-webhook').value;
+    rule.enabled = document.getElementById('js-f-enabled').checked;
+    db2.auditLogs.unshift({ id: 'G' + (Date.now() % 100000), time: U.now(), user: '当前用户', action: '提醒规则修改', target: rule.type, detail: '档位/阈值：' + levels + ' · 目标群：' + rule.webhook + ' · ' + (rule.enabled ? '启用' : '停用') });
+    DB.persist(db2);
+    Modal.close();
+    Toast.show('提醒规则已保存（已记入审计）');
+    render();
+  });
+}
+
+render();
+</script>
+</body>
+</html>

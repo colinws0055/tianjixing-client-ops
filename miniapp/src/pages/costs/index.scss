@@ -1,0 +1,67 @@
+.costs {
+  min-height: 100vh;
+  padding: 24px 24px 48px;
+  background-color: #f5f6f7;
+  box-sizing: border-box;
+
+  &__tip {
+    margin-top: 200px;
+    font-size: 28px;
+    color: #999;
+    text-align: center;
+  }
+
+  &__item {
+    margin-top: 24px;
+    padding: 32px;
+    background-color: #fff;
+    border-radius: 16px;
+  }
+
+  &__item-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  &__name {
+    font-size: 30px;
+    font-weight: 600;
+    color: #333;
+  }
+
+  &__price {
+    flex-shrink: 0;
+    margin-left: 16px;
+    font-size: 32px;
+    font-weight: 600;
+    color: #ff7d00;
+  }
+
+  &__meta {
+    margin-top: 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  &__tag {
+    font-size: 22px;
+    color: #666;
+    background-color: #f2f3f5;
+    border-radius: 6px;
+    padding: 4px 12px;
+  }
+
+  &__expire {
+    font-size: 24px;
+    color: #999;
+  }
+
+  &__note {
+    margin-top: 40px;
+    font-size: 24px;
+    color: #999;
+    text-align: center;
+  }
+}

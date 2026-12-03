@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>项目详情 · 客户全生命周期系统</title>
+<link rel="stylesheet" href="../assets/base.css?v=20261112">
+</head>
+<body class="app">
+<aside class="sidebar" id="js-sidebar"></aside>
+<div class="main">
+  <header class="topbar" id="js-topbar"></header>
+  <main class="content" id="js-page"></main>
+</div>
+
+<script src="../assets/mock.js?v=20261112"></script>
+<script src="../assets/shell.js?v=20261112"></script>
+<script>
+const P = () => DB.project(U.qs('id') || 'P4');
+
+Shell.render('projects');
+
+/* ---------- 渲染主结构 ---------- */
+function render() {
+  const p = P();
+  const c = DB.customer(p.customerId);
+  const ct = DB.contract(p.contractId);
+  const [stTone, stText] = U.projectStatusTag(p.status);
+  const total = p.checklist.length;
+  const confirmed = p.checklist.filter(i => i.status === '已确认').length;
+  const collected = p.checklist.filter(i => i.status !== '未收集').length;
+
+  document.title = p.name + ' · 项目详情';
+  document.getElementById('js-page').innerHTML =
+    '<div class="page-header">' +
+    '  <div>' +
+    '    <h1>' + p.name + ' ' + tag(stText, stTone) + '</h1>' +
+    '    <div class="sub"><a href="customer-detail.html?id=' + c.id + '">' + c.name + '</a> · 合同 ' + (ct ? ct.no : '—') + ' · 负责人 ' + p.owner + ' · 启动 ' + p.startDate + '</div>' +
+    '  </div>' +
+    '  <div class="actions" id="js-status-actions"></div>' +
+    '</div>' +
+
+    '<div class="stat-grid mb-16">' +
+    '  <div class="stat-card"><div class="stat-icon tone-blue">' + ICONS.folder + '</div><div><div class="stat-value">' + total + '</div><div class="stat-label">清单项（按形态模板生成）</div></div></div>' +
+    '  <div class="stat-card"><div class="stat-icon tone-orange">' + ICONS.file + '</div><div><div class="stat-value">' + collected + '<span style="font-size:13px;font-weight:400;color:var(--text-tertiary)"> / ' + total + '</span></div><div class="stat-label">已收集</div></div></div>' +
+    '  <div class="stat-card"><div class="stat-icon tone-green">' + ICONS.checkCircle + '</div><div><div class="stat-value">' + confirmed + '<span style="font-size:13px;font-weight:400;color:var(--text-tertiary)"> / ' + total + '</span></div><div class="stat-label">已确认（内部核对）</div></div></div>' +
+    '  <div class="stat-card"><div class="stat-icon tone-purple">' + ICONS.link + '</div><div><div class="stat-value">' + p.collectLinks.filter(l => l.status === 'active').length + '</div><div class="stat-label">生效中的外发收集链接</div></div></div>' +
+    '</div>' +
+
+    (total && confirmed < total
+      ? '<div class="alert warning mb-16"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg><div><b>缺失校验：</b>清单尚有未收集 / 未确认项，项目暂不能置为「待交付」。这是 PRD §6.2 的数据红线，切换到「资料清单」页签查看缺失明细。</div></div>'
+      : (total ? '<div class="alert success mb-16"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 5-6"/></svg><div><b>清单已全部确认</b>，可以置为「待交付」。</div></div>' : '')) +
+
+    '<div class="card">' +
+    '  <div class="tabs" id="js-tabs">' +
+    '    <button class="tab active" data-tab="overview">概览</button>' +
+    '    <button class="tab" data-tab="checklist">资料清单 <span class="badge" id="js-ck-badge"></span></button>' +
+    '    <button class="tab" data-tab="links">外发收集链接</button>' +
+    '    <button class="tab" data-tab="repos">代码仓库</button>' +
+    '  </div>' +
+    '  <div id="js-tab-body"></div>' +
+    '</div>';
+
+  renderStatusActions();
+  const badge = document.getElementById('js-ck-badge');
+  const missing = p.checklist.filter(i => i.status !== '已确认').length;
+  badge.textContent = missing;
+  badge.style.display = missing ? '' : 'none';
+  document.querySelectorAll('#js-tabs .tab').forEach(t => t.addEventListener('click', () => {
+    document.querySelectorAll('#js-tabs .tab').forEach(x => x.classList.remove('active'));
+    t.classList.add('active');
+    renderTab(t.dataset.tab);
+  }));
+  renderTab('overview');
+}
+
+/* ---------- 状态流转（含缺失校验拦截） ---------- */
+function renderStatusActions() {
+  const p = P();
+  const box = document.getElementById('js-status-actions');
+  const next = { '进行中': '待交付', '待交付': '已交付', '已交付': '维护期' }[p.status];
+  box.innerHTML =
+    '<button class="btn" onclick="location.href=\'projects.html\'">返回列表</button>' +
+    (next ? '<button class="btn primary" id="js-next-status">置为' + next + '</button>' : '');
+  if (next) document.getElementById('js-next-status').addEventListener('click', () => tryAdvance(next));
+}
+
+function tryAdvance(next) {
+  const p = P();
+  /* 数据红线：置「待交付」前校验清单（PRD F9 / §6.2） */
+  if (next === '待交付') {
+    const missing = p.checklist.filter(i => i.status === '未收集');
+    const unconfirmed = p.checklist.filter(i => i.status === '已收集');
+    if (missing.length || unconfirmed.length) {
+      Modal.open({
+        title: '无法置为「待交付」 · 缺失校验拦截',
+        wide: true,
+        body:
+          '<div class="alert error"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M15 9l-6 6M9 9l6 6"/></svg><div>存在未完成清单项，后端已拒绝本次状态变更并返回缺失列表：</div></div>' +
+          (missing.length ? '<div class="card-title mt-16">未收集（' + missing.length + '）</div><div class="timeline">' +
+            missing.map(i => '<div class="timeline-item tone-red"><div class="timeline-dot"></div><div class="timeline-content">' + i.name + ' ' + tag('未收集', 'red') + '</div></div>').join('') + '</div>' : '') +
+          (unconfirmed.length ? '<div class="card-title mt-16">已收集待确认（' + unconfirmed.length + '）</div><div class="timeline">' +
+            unconfirmed.map(i => '<div class="timeline-item"><div class="timeline-dot"></div><div class="timeline-content">' + i.name + ' ' + tag('已收集', 'orange') + ' <span class="help-text">待内部核对确认</span></div></div>').join('') + '</div>' : '') +
+          '<div class="alert info mt-16"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg><div>请先通过 <b>小程序 / 外发链接 / 内部代录</b> 补齐资料并逐项确认，再重试状态流转。</div></div>',
+        foot: '<button class="btn primary" onclick="Modal.close();switchTab(\'checklist\')">去处理清单</button><button class="btn" onclick="Modal.close()">我知道了</button>',
+      });
+      return;
+    }
+  }
+  confirmDialog('确认将项目置为「<b>' + next + '</b>」？', () => {
+    const db = DB.load();
+    const pr = db.projects.find(x => x.id === p_id());
+    pr.status = next;
+    if (next === '已交付') pr.deliveryDate = TODAY;
+    db.auditLogs.unshift({ id: 'G' + (Date.now() % 100000), time: U.now(), user: '当前用户', action: '项目状态变更', target: pr.name, detail: '→ ' + next });
+    DB.persist(db);
+    Toast.show('项目已置为「' + next + '」');
+    render();
+  });
+}
+const p_id = () => U.qs('id') || 'P4';
+function switchTab(key) {
+  const tab = document.querySelector('[data-tab="' + key + '"]');
+  if (tab) tab.click();
+}
+
+/* ---------- Tabs 内容 ---------- */
+function renderTab(key) {
+  const p = P();
+  const c = DB.customer(p.customerId);
+  const ct = DB.contract(p.contractId);
+  const box = document.getElementById('js-tab-body');
+
+  if (key === 'overview') {
+    box.innerHTML =
+      '<div class="desc">' +
+      '<div class="desc-item"><span class="desc-label">项目形态</span><span class="desc-value">' + p.shapes.map(s => tag(U.shapeLabel(s), { web: 'blue', miniapp: 'green', cloud: 'orange' }[s])).join(' ') + '</span></div>' +
+      '<div class="desc-item"><span class="desc-label">归属客户</span><span class="desc-value"><a href="customer-detail.html?id=' + c.id + '">' + c.name + '</a>（' + c.industry + '）</span></div>' +
+      '<div class="desc-item"><span class="desc-label">关联合同</span><span class="desc-value">' + (ct ? ct.no + ' · ' + U.money(ct.amount) : '—') + '</span></div>' +
+      '<div class="desc-item"><span class="desc-label">年服务费</span><span class="desc-value">' + (ct ? U.money(ct.annualFee) + ' · 到期日 ' + ct.annualFeeDue : '—') + '</span></div>' +
+      '<div class="desc-item"><span class="desc-label">负责人</span><span class="desc-value">' + p.owner + '</span></div>' +
+      '<div class="desc-item"><span class="desc-label">启动日期</span><span class="desc-value">' + p.startDate + '</span></div>' +
+      '<div class="desc-item"><span class="desc-label">交付日期</span><span class="desc-value">' + (p.deliveryDate || '未交付') + '</span></div>' +
+      '<div class="desc-item"><span class="desc-label">状态流转</span><span class="desc-value">进行中 → 待交付 → 已交付 → 维护期</span></div>' +
+      '</div>' +
+      '<div class="mt-16 text-secondary" style="font-size:13px">' + (p.desc || '') + '</div>';
+    return;
+  }
+
+  if (key === 'checklist') {
+    box.innerHTML =
+      '<div class="flex-between mb-16">' +
+      '  <span class="help-text">按「' + p.shapes.map(U.shapeLabel).join(' + ') + '」形态从模板生成 · 每项状态：未收集 → 已收集 → 已确认（内部核对）</span>' +
+      '  <span>' +
+      '    <button class="btn" id="js-add-item">添加清单项</button>' +
+      '    <button class="btn" id="js-confirm-all">批量确认已收集项</button>' +
+      '  </span>' +
+      '</div>' +
+      '<div class="table-wrap"><table class="table">' +
+      '<thead><tr><th style="width:44%">清单项</th><th>状态</th><th style="width:30%">已归档文件</th><th>操作</th></tr></thead>' +
+      '<tbody id="js-ck-body"></tbody></table></div>';
+    renderChecklist();
+    document.getElementById('js-add-item').addEventListener('click', () => {
+      const m = Modal.open({
+        title: '添加清单项',
+        body: '<div class="form-item"><label class="form-label required">名称</label><div class="form-control"><input class="input" id="js-new-ck" placeholder="如：门店收银台照片"></div></div>',
+        foot: '<button class="btn" onclick="Modal.close()">取消</button><button class="btn primary" id="js-save-ck">添加</button>',
+      });
+      m.querySelector('#js-save-ck').addEventListener('click', () => {
+        const v = m.querySelector('#js-new-ck').value.trim();
+        if (!v) { Toast.show('请输入名称', 'warning'); return; }
+        const db = DB.load();
+        db.projects.find(x => x.id === p.id).checklist.push({ id: 'CK' + Date.now() % 100000, name: v, status: '未收集', files: [] });
+        DB.persist(db);
+        Modal.close(); Toast.show('清单项已添加'); render();
+        switchTab('checklist');
+      });
+    });
+    document.getElementById('js-confirm-all').addEventListener('click', () => {
+      const db = DB.load();
+      const items = db.projects.find(x => x.id === p.id).checklist.filter(i => i.status === '已收集');
+      if (!items.length) { Toast.show('没有待确认的「已收集」项', 'info'); return; }
+      confirmDialog('将 ' + items.length + ' 个「已收集」项全部置为「已确认」？<span class="help-text">确认动作将记入操作审计。</span>', () => {
+        const db2 = DB.load();
+        db2.projects.find(x => x.id === p.id).checklist.forEach(i => { if (i.status === '已收集') i.status = '已确认'; });
+        db2.auditLogs.unshift({ id: 'G' + (Date.now() % 100000), time: U.now(), user: '当前用户', action: '清单项批量确认', target: p.name, detail: items.length + ' 项 已收集 → 已确认' });
+        DB.persist(db2);
+        Toast.show('已批量确认 ' + items.length + ' 项');
+        render(); switchTab('checklist');
+      });
+    });
+    return;
+  }
+
+  if (key === 'links') {
+    box.innerHTML =
+      '<div class="flex-between mb-16">' +
+      '  <span class="help-text">免登录网页：输入 8 位凭码 → 看清单 → 上传文件自动归档 · 默认 14 天有效 · 每 IP 每分钟 ≤10 次 · 可随时撤销</span>' +
+      '  <button class="btn primary" id="js-new-link">新建收集链接</button>' +
+      '</div>' +
+      (p.collectLinks.length
+        ? '<div class="table-wrap"><table class="table"><thead><tr><th>凭码</th><th>创建时间</th><th>有效期至</th><th>状态</th><th>备注</th><th>操作</th></tr></thead><tbody>' +
+          p.collectLinks.map(l =>
+            '<tr><td><span class="code-chip">' + l.code + '</span></td>' +
+            '<td>' + l.createdAt + '</td><td>' + l.expiresAt + '</td>' +
+            '<td>' + tag(l.status === 'active' ? '生效中' : '已撤销', l.status === 'active' ? 'green' : 'gray') + '</td>' +
+            '<td class="text-tertiary">' + (l.createdNote || '') + '</td>' +
+            '<td><div class="ops">' +
+            '<button class="btn link" data-copy="' + l.code + '">复制链接</button>' +
+            (l.status === 'active' ? '<button class="btn link danger-text" data-revoke="' + l.id + '">撤销</button>' : '') +
+            '<a class="btn link" href="../collect/index.html" target="_blank">打开页面</a>' +
+            '</div></td></tr>').join('') + '</tbody></table></div>'
+        : '<div class="empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg><div class="empty-desc">尚未创建外发收集链接</div></div>');
+
+    const nl = document.getElementById('js-new-link');
+    if (nl) nl.addEventListener('click', () => {
+      const m = Modal.open({
+        title: '新建外发收集链接',
+        body:
+          '<div class="alert info">链接生成后可发给客户联系人（微信/邮件），对方免登录打开、输入凭码即可上传资料，文件自动归档到本项目清单。</div>' +
+          '<div class="form mt-16">' +
+          '<div class="form-item"><label class="form-label required">有效期</label><div class="form-control"><select class="select" id="js-link-days"><option>7 天</option><option selected>14 天（默认）</option><option>30 天</option></select></div></div>' +
+          '<div class="form-item"><label class="form-label">备注</label><div class="form-control"><input class="input" id="js-link-note" placeholder="如：第二轮补充资料"></div></div>' +
+          '</div>',
+        foot: '<button class="btn" onclick="Modal.close()">取消</button><button class="btn primary" id="js-save-link">生成凭码</button>',
+      });
+      m.querySelector('#js-save-link').addEventListener('click', () => {
+        const code = U.genCode();
+        const days = parseInt(m.querySelector('#js-link-days').value) || 14;
+        const db = DB.load();
+        const exp = new Date(TODAY + 'T00:00:00'); exp.setDate(exp.getDate() + days);
+        db.projects.find(x => x.id === p.id).collectLinks.push({
+          id: 'CL' + Date.now() % 100000, code, expiresAt: exp.toISOString().slice(0, 10),
+          status: 'active', createdAt: TODAY, createdNote: m.querySelector('#js-link-note').value.trim(),
+        });
+        DB.persist(db);
+        Modal.close();
+        Modal.open({
+          title: '链接已生成',
+          body: '<div style="text-align:center"><div class="code-chip" style="font-size:20px;padding:10px 18px">' + code + '</div>' +
+            '<div class="help-text mt-8">有效期至 ' + exp.toISOString().slice(0, 10) + ' · 请通过微信/邮件发送给客户</div></div>',
+          foot: '<button class="btn" onclick="Modal.close()">关闭</button><button class="btn primary" id="js-copy-new">复制完整链接</button>',
+        });
+        document.getElementById('js-copy-new').addEventListener('click', () => copyText(location.origin + '/collect/index.html?code=' + code, '链接已复制（演示路径）'));
+        render(); switchTab('links');
+      });
+    });
+
+    box.querySelectorAll('[data-copy]').forEach(el => el.addEventListener('click', () =>
+      copyText(location.origin + '/collect/index.html?code=' + el.dataset.copy, '链接已复制（演示路径）')));
+    box.querySelectorAll('[data-revoke]').forEach(el => el.addEventListener('click', () =>
+      confirmDialog('撤销后凭码立即失效，客户正在填写的页面将在提交时被拒绝。确认撤销？', () => {
+        const db = DB.load();
+        db.projects.find(x => x.id === p.id).collectLinks.find(l => l.id === el.dataset.revoke).status = 'revoked';
+        DB.persist(db);
+        Toast.show('链接已撤销');
+        render(); switchTab('links');
+      }, '确认撤销')));
+    return;
+  }
+
+  if (key === 'repos') {
+    box.innerHTML =
+      '<div class="flex-between mb-16"><span class="help-text">仅登记仓库地址，不做镜像与 Git 平台对接（PRD F7）</span>' +
+      '<button class="btn primary" id="js-new-repo">登记仓库</button></div>' +
+      (p.repos.length
+        ? p.repos.map((r, i) =>
+          '<div class="card" style="box-shadow:none;border:1px solid var(--split)">' +
+          '<div class="flex-between"><b style="font-size:14px">' + r.name + ' ' + tag(r.branch, 'blue') + '</b>' +
+          '<span><button class="btn" data-copy-repo="' + i + '">' + ICONS.copy + ' 一键复制地址</button></span></div>' +
+          '<div class="mono mt-8 text-secondary" style="word-break:break-all">' + r.url + '</div>' +
+          (r.note ? '<div class="help-text mt-8">' + r.note + '</div>' : '') + '</div>').join('')
+        : '<div class="empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16a1 1 0 0 0 1-1V9a1 1 0 0 0-1-1h-8l-2-3H4a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1z"/></svg><div class="empty-desc">尚未登记代码仓库</div></div>');
+    const nr = document.getElementById('js-new-repo');
+    if (nr) nr.addEventListener('click', () => {
+      const m = Modal.open({
+        title: '登记代码仓库',
+        body:
+          '<div class="form">' +
+          '<div class="form-item"><label class="form-label required">仓库名</label><div class="form-control"><input class="input" id="js-r-name" placeholder="如：jinxiu-miniapp"></div></div>' +
+          '<div class="form-item"><label class="form-label required">仓库地址</label><div class="form-control"><input class="input" id="js-r-url" placeholder="https://gitee.com/tianjixing/….git"></div></div>' +
+          '<div class="form-item"><label class="form-label">默认分支</label><div class="form-control"><input class="input" id="js-r-branch" placeholder="main"></div></div>' +
+          '</div>',
+        foot: '<button class="btn" onclick="Modal.close()">取消</button><button class="btn primary" id="js-save-repo">保存</button>',
+      });
+      m.querySelector('#js-save-repo').addEventListener('click', () => {
+        const name = m.querySelector('#js-r-name').value.trim();
+        const url = m.querySelector('#js-r-url').value.trim();
+        if (!name || !url) { Toast.show('请填写仓库名与地址', 'warning'); return; }
+        const db = DB.load();
+        db.projects.find(x => x.id === p.id).repos.push({ name, url, branch: m.querySelector('#js-r-branch').value.trim() || 'main', note: '' });
+        DB.persist(db);
+        Modal.close(); Toast.show('仓库已登记'); render(); switchTab('repos');
+      });
+    });
+    box.querySelectorAll('[data-copy-repo]').forEach(el => el.addEventListener('click', () =>
+      copyText(p.repos[+el.dataset.copyRepo].url, '仓库地址已复制到剪贴板')));
+    return;
+  }
+}
+
+/* ---------- 清单表 ---------- */
+function renderChecklist() {
+  const p = P();
+  const tbody = document.getElementById('js-ck-body');
+  tbody.innerHTML = p.checklist.map(i => {
+    const [tone, text] = U.checklistStatusTag(i.status);
+    return '<tr>' +
+      '<td class="wrap-cell"><b>' + i.name + '</b></td>' +
+      '<td>' + tag(text, tone) + '</td>' +
+      '<td>' + (i.files.length
+        ? i.files.map(f => '<div class="file-item">' + ICONS.file + '<span>' + f.name + '</span><span class="meta">' + f.channel + ' · ' + f.by + ' · ' + f.date + '</span></div>').join('')
+        : '<span class="text-tertiary">—</span>') + '</td>' +
+      '<td><div class="ops">' +
+      '<button class="btn link" data-upload="' + i.id + '">内部代录上传</button>' +
+      (i.status === '已收集' ? '<button class="btn link" data-confirm="' + i.id + '">确认</button>' : '') +
+      '</div></td></tr>';
+  }).join('');
+
+  tbody.querySelectorAll('[data-upload]').forEach(el => el.addEventListener('click', () => {
+    const m = Modal.open({
+      title: '内部代录上传',
+      body:
+        '<div class="alert info">模拟选择文件：输入一个文件名即可，归档通道将记录为「内部代录」。</div>' +
+        '<div class="form-item mt-16"><label class="form-label required">文件名</label><div class="form-control"><input class="input" id="js-up-name" placeholder="如：SSL证书私钥备份.zip"></div></div>',
+      foot: '<button class="btn" onclick="Modal.close()">取消</button><button class="btn primary" id="js-do-up">归档</button>',
+    });
+    m.querySelector('#js-do-up').addEventListener('click', () => {
+      const name = m.querySelector('#js-up-name').value.trim();
+      if (!name) { Toast.show('请输入文件名', 'warning'); return; }
+      const db = DB.load();
+      const item = db.projects.find(x => x.id === p.id).checklist.find(x => x.id === el.dataset.upload);
+      item.files.push({ name, channel: '内部代录', by: '当前用户', date: TODAY });
+      item.status = '已收集';
+      DB.persist(db);
+      Modal.close(); Toast.show('文件已归档，清单项置为「已收集」');
+      render(); switchTab('checklist');
+    });
+  }));
+  tbody.querySelectorAll('[data-confirm]').forEach(el => el.addEventListener('click', () => {
+    const db = DB.load();
+    const item = db.projects.find(x => x.id === p.id).checklist.find(x => x.id === el.dataset.confirm);
+    item.status = '已确认';
+    db.auditLogs.unshift({ id: 'G' + (Date.now() % 100000), time: U.now(), user: '当前用户', action: '清单项确认', target: p.name + ' · ' + item.name, detail: '已收集 → 已确认' });
+    DB.persist(db);
+    Toast.show('已确认（已记入审计）');
+    render(); switchTab('checklist');
+  }));
+}
+
+render();
+</script>
+</body>
+</html>

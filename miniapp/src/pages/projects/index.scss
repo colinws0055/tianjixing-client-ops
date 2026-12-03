@@ -1,0 +1,87 @@
+.projects {
+  min-height: 100vh;
+  padding: 24px 24px 48px;
+  background-color: #f5f6f7;
+  box-sizing: border-box;
+
+  &__bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 24px 8px;
+  }
+
+  &__title {
+    font-size: 36px;
+    font-weight: 600;
+    color: #333;
+  }
+
+  &__links {
+    display: flex;
+    align-items: center;
+  }
+
+  &__costs {
+    font-size: 26px;
+    color: #07c160;
+    padding: 8px 28px;
+    border: 1px solid #07c160;
+    border-radius: 32px;
+
+    & + & {
+      margin-left: 16px;
+    }
+  }
+
+  &__tip {
+    margin-top: 200px;
+    font-size: 28px;
+    color: #999;
+    text-align: center;
+  }
+
+  &__item {
+    margin-top: 24px;
+    padding: 32px;
+    background-color: #fff;
+    border-radius: 16px;
+  }
+
+  &__item-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  &__name {
+    font-size: 32px;
+    font-weight: 600;
+    color: #333;
+  }
+
+  &__status {
+    flex-shrink: 0;
+    margin-left: 16px;
+    font-size: 24px;
+    color: #1677ff;
+    background-color: #e8f1ff;
+    border-radius: 8px;
+    padding: 4px 16px;
+  }
+
+  &__forms {
+    margin-top: 20px;
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  &__form-tag {
+    margin-right: 12px;
+    font-size: 22px;
+    color: #666;
+    background-color: #f2f3f5;
+    border-radius: 6px;
+    padding: 4px 12px;
+  }
+}

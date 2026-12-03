@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>云资源列表 · 客户全生命周期系统</title>
+<link rel="stylesheet" href="../assets/base.css?v=20261112">
+<style>
+  /* 本页列多，压缩内距并允许到期列换行，保证双价列进入视口 */
+  .table th, .table td { padding: 10px 10px; }
+  .table th:nth-child(5), .table td:nth-child(5) { white-space: normal; min-width: 86px; max-width: 118px; line-height: 1.45; }
+  .table td:nth-child(5) .tag { margin-top: 2px; }
+</style>
+</head>
+<body class="app">
+<aside class="sidebar" id="js-sidebar"></aside>
+<div class="main">
+  <header class="topbar" id="js-topbar"></header>
+  <main class="content">
+
+    <div class="page-header">
+      <div>
+        <h1>云资源列表</h1>
+        <div class="sub">定时任务每日 02:00 从阿里云同步 upsert · 首版范围：ECS / 域名 / SSL 证书 / OSS（多云适配器接口已预留）</div>
+      </div>
+      <div class="actions">
+        <button class="btn" id="js-sync"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg>立即同步</button>
+      </div>
+    </div>
+
+    <div class="alert warning mb-16">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg>
+      <div><b>费用双价红线：</b>「成本价」列仅内部可见。客户端接口 DTO 不含成本价字段（代码评审红线），小程序端仅展示售价。</div>
+    </div>
+
+    <div class="card">
+      <div class="search-bar">
+        <select class="select" id="js-cust" aria-label="客户筛选"></select>
+        <select class="select" id="js-type" aria-label="类型筛选">
+          <option value="">全部类型</option><option>ECS</option><option>域名</option><option>SSL证书</option><option>OSS</option>
+        </select>
+        <button class="btn" id="js-filter">查询</button>
+        <span class="help-text grow" style="text-align:right">共 <b id="js-count">0</b> 个资源 · 差价合计 <b id="js-margin">—</b>/月</span>
+      </div>
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr>
+            <th>资源</th><th>类型</th><th>归属客户</th><th>规格 / 说明</th><th>到期日</th><th>用量</th>
+            <th>成本价/月 <span class="help-text">(内部)</span></th><th>售价/月</th><th>操作</th>
+          </tr></thead>
+          <tbody id="js-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script src="../assets/mock.js?v=20261112"></script>
+<script src="../assets/shell.js?v=20261112"></script>
+<script>
+Shell.render('cloud-resources');
+
+const state = { cust: '', type: '' };
+
+function render() {
+  const db = DB.load();
+  const custSel = document.getElementById('js-cust');
+  custSel.innerHTML = '<option value="">全部客户</option>' + db.customers.map(c => '<option value="' + c.id + '">' + c.name + '</option>').join('');
+  custSel.value = state.cust;
+
+  const list = db.cloudResources.filter(r =>
+    (!state.cust || r.customerId === state.cust) && (!state.type || r.type === state.type));
+
+  document.getElementById('js-count').textContent = list.length;
+  const margin = list.reduce((s, r) => s + (r.saleMonthly - r.costMonthly), 0);
+  document.getElementById('js-margin').textContent = U.money(margin);
+
+  const tbody = document.getElementById('js-tbody');
+  if (!list.length) { tbody.innerHTML = '<tr><td colspan="9"><div class="table-empty">暂无资源，请先在云账号管理绑定 AK</div></td></tr>'; return; }
+
+  tbody.innerHTML = list.map(r => {
+    const [tTone, tText] = U.resTypeTag(r.type);
+    const exp = U.expireHint(r.expireAt);
+    const cust = DB.customer(r.customerId);
+    return '<tr>' +
+      '<td><b>' + r.name + '</b><div class="help-text mono">' + r.instanceId + '</div></td>' +
+      '<td>' + tag(tText, tTone) + '</td>' +
+      '<td><a href="customer-detail.html?id=' + cust.id + '">' + cust.name + '</a></td>' +
+      '<td class="wrap-cell">' + r.spec + '<div class="help-text">' + r.region + '</div></td>' +
+      '<td>' + r.expireAt + ' ' + tag(exp.text, exp.tone) + '</td>' +
+      '<td style="min-width:110px">' + (r.usage != null
+        ? '<div class="progress"><div class="progress-track"><div class="progress-fill ' + (r.usage >= 80 ? 'error' : r.usage >= 60 ? 'warning' : 'success') + '" style="width:' + r.usage + '%"></div></div><span class="progress-num">' + r.usage + '%</span></div>'
+        : '<span class="text-tertiary">—</span>') + '</td>' +
+      '<td class="mono">' + U.money(r.costMonthly) + '</td>' +
+      '<td><b class="mono">' + U.money(r.saleMonthly) + '</b> <button class="btn link" data-price="' + r.id + '">改价</button></td>' +
+      '<td><div class="ops">' +
+      '<a class="btn link" href="' + r.consoleUrl + '" target="_blank" rel="noopener">' + ICONS.external + ' 控制台</a>' +
+      '</div></td></tr>';
+  }).join('');
+
+  tbody.querySelectorAll('[data-price]').forEach(el => el.addEventListener('click', () => openPrice(el.dataset.price)));
+}
+
+document.getElementById('js-filter').addEventListener('click', () => {
+  state.cust = document.getElementById('js-cust').value;
+  state.type = document.getElementById('js-type').value;
+  render();
+});
+document.getElementById('js-sync').addEventListener('click', () => {
+  Toast.show('同步任务已触发（演示）：调用了 2 个云账号 / 4 类 OpenAPI 接口，upsert ' + DB.load().cloudResources.length + ' 条', 'info');
+});
+
+/* ---------- 售价设置（F14，改动入审计） ---------- */
+function openPrice(id) {
+  const r = DB.load().cloudResources.find(x => x.id === id);
+  const m = Modal.open({
+    title: '设置售价 · ' + r.name,
+    body:
+      '<div class="form">' +
+      '<div class="form-item"><label class="form-label">成本价（只读）</label><div class="form-control"><input class="input" value="' + r.costMonthly + ' 元/月（官方接口返回，内部可见）" disabled></div></div>' +
+      '<div class="form-item"><label class="form-label required">售价</label><div class="form-control"><input class="input" id="js-price-input" value="' + r.saleMonthly + '"> <span class="tip">客户侧（小程序）仅展示此售价；修改将记入操作审计。</span></div></div>' +
+      '</div>',
+    foot: '<button class="btn" onclick="Modal.close()">取消</button><button class="btn primary" id="js-save-price">保存</button>',
+  });
+  m.querySelector('#js-save-price').addEventListener('click', () => {
+    const v = parseFloat(m.querySelector('#js-price-input').value);
+    if (!(v >= 0)) { Toast.show('请输入合法售价', 'warning'); return; }
+    const db = DB.load();
+    const res = db.cloudResources.find(x => x.id === id);
+    const old = res.saleMonthly;
+    res.saleMonthly = v;
+    db.auditLogs.unshift({ id: 'G' + (Date.now() % 100000), time: U.now(), user: '当前用户', action: '售价设置', target: r.name, detail: '售价 ' + old + ' → ' + v + ' 元/月' });
+    DB.persist(db);
+    Modal.close();
+    Toast.show('售价已更新（前值后值已记入审计）');
+    render();
+  });
+}
+
+render();
+</script>
+</body>
+</html>

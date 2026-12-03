@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>操作审计 · 客户全生命周期系统</title>
+<link rel="stylesheet" href="../assets/base.css?v=20261112">
+</head>
+<body class="app">
+<aside class="sidebar" id="js-sidebar"></aside>
+<div class="main">
+  <header class="topbar" id="js-topbar"></header>
+  <main class="content">
+
+    <div class="page-header">
+      <div>
+        <h1>操作审计</h1>
+        <div class="sub">全量操作留痕 · 不可篡改（PRD F20）</div>
+      </div>
+    </div>
+
+    <div class="alert info mb-16">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>
+      <div><b>审计范围：</b>记录 who / when / what / 前值后值，覆盖登录、AK 增删改、售价修改、清单确认、认领提醒等关键操作（PRD F20）。你此刻先去后台其他页面做几个操作（改售价、认领提醒、确认清单），再回来刷新，能看到记录实时增加。</div>
+    </div>
+
+    <div class="card">
+      <div class="search-bar">
+        <input class="input" id="js-kw" placeholder="搜索动作 / 对象 / 操作人" style="width:240px" aria-label="搜索">
+        <select class="select" id="js-type" aria-label="操作类型筛选">
+          <option value="">全部类型</option>
+          <option>登录</option>
+          <option>AK</option>
+          <option>售价</option>
+          <option>清单</option>
+          <option>线索</option>
+          <option>项目</option>
+          <option>提醒</option>
+          <option>云资源同步</option>
+        </select>
+        <button class="btn" id="js-search">查询</button>
+        <span class="help-text" style="margin-left:auto;white-space:nowrap;flex-shrink:0">共 <b id="js-count">0</b> 条记录 · 最新在前</span>
+      </div>
+
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr>
+            <th>时间</th><th>操作人</th><th>动作</th><th>对象</th><th>详情</th>
+          </tr></thead>
+          <tbody id="js-tbody"></tbody>
+        </table>
+      </div>
+
+      <div class="help-text mt-16">日志不可编辑、不可删除；保留策略在系统设置中配置。</div>
+    </div>
+  </main>
+</div>
+
+<script src="../assets/mock.js?v=20261112"></script>
+<script src="../assets/shell.js?v=20261112"></script>
+<script>
+Shell.render('audit');
+
+const state = { kw: '', type: '' };
+
+/* 动作 → 标签配色（按前缀归类） */
+function actionTone(a) {
+  a = a || '';
+  if (a.startsWith('登录')) return 'cyan';
+  if (a.startsWith('AK')) return 'purple';
+  if (a.startsWith('售价')) return 'orange';
+  if (a.startsWith('清单')) return 'green';
+  if (a.startsWith('线索')) return 'blue';
+  if (a.startsWith('项目')) return 'blue';
+  if (a.startsWith('认领')) return 'green';
+  if (a.startsWith('提醒')) return 'red';
+  if (a.startsWith('云资源')) return 'cyan';
+  return 'gray';
+}
+
+/* ---------- 列表渲染（数组序 = 最新在前） ---------- */
+function render() {
+  const logs = DB.load().auditLogs.filter(l => {
+    const action = l.action || '', target = l.target || '', user = l.user || '';
+    if (state.type && !action.includes(state.type)) return false;
+    if (state.kw && !(action.includes(state.kw) || target.includes(state.kw) || user.includes(state.kw))) return false;
+    return true;
+  });
+  document.getElementById('js-count').textContent = logs.length;
+
+  const tbody = document.getElementById('js-tbody');
+  if (!logs.length) { tbody.innerHTML = '<tr><td colspan="5"><div class="table-empty">没有符合条件的审计记录</div></td></tr>'; return; }
+
+  tbody.innerHTML = logs.map(l =>
+    '<tr>' +
+    '<td class="text-tertiary nowrap">' + (l.time || '—') + '</td>' +
+    '<td class="nowrap">' + (l.user || '—') + '</td>' +
+    '<td>' + tag(l.action || '—', actionTone(l.action)) + '</td>' +
+    '<td class="wrap-cell">' + (l.target || '—') + '</td>' +
+    '<td class="wrap-cell text-secondary">' + (l.detail || '—') + '</td>' +
+    '</tr>').join('');
+}
+
+/* ---------- 查询 ---------- */
+document.getElementById('js-search').addEventListener('click', () => {
+  state.kw = document.getElementById('js-kw').value.trim();
+  state.type = document.getElementById('js-type').value;
+  render();
+});
+document.getElementById('js-kw').addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('js-search').click(); });
+
+render();
+</script>
+</body>
+</html>

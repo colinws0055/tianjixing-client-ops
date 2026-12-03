@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>线索管理 · 客户全生命周期系统</title>
+<link rel="stylesheet" href="../assets/base.css?v=20261112">
+</head>
+<body class="app">
+<aside class="sidebar" id="js-sidebar"></aside>
+<div class="main">
+  <header class="topbar" id="js-topbar"></header>
+  <main class="content">
+
+    <div class="page-header">
+      <div>
+        <h1>线索管理</h1>
+        <div class="sub">手动录入 + Excel 批量导入，自动查重（公司名模糊 + 手机号精确），命中可一键合并</div>
+      </div>
+      <div class="actions">
+        <a class="btn" href="import.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>Excel 导入</a>
+        <button class="btn primary" id="js-new-lead"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>录入线索</button>
+      </div>
+    </div>
+
+    <!-- 来源统计（F2） -->
+    <div class="stat-grid mb-16" id="js-source-stats"></div>
+
+    <div class="card">
+      <div class="search-bar">
+        <input class="input" id="js-kw" placeholder="搜索公司名 / 联系人 / 手机号" style="width:260px" aria-label="搜索">
+        <select class="select" id="js-status" aria-label="状态筛选">
+          <option value="">全部状态</option><option>跟进中</option><option>已转化</option><option>已合并</option>
+        </select>
+        <select class="select" id="js-source" aria-label="来源筛选">
+          <option value="">全部来源</option><option>老客户转介绍</option><option>百度搜索</option><option>抖音私信</option><option>行业展会</option><option>朋友介绍</option><option>官网留言</option>
+        </select>
+        <button class="btn" id="js-search">查询</button>
+        <span class="help-text grow" style="text-align:right">查重演示：录入手机号 <b class="mono">13857102233</b> 或公司名含「锦绣餐饮」试试</span>
+      </div>
+
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr>
+            <th>公司名称</th><th>联系人</th><th>手机号</th><th>来源渠道</th><th>意向</th><th>状态</th><th>负责人</th><th>最近跟进</th><th>操作</th>
+          </tr></thead>
+          <tbody id="js-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script src="../assets/mock.js?v=20261112"></script>
+<script src="../assets/shell.js?v=20261112"></script>
+<script>
+Shell.render('leads');
+
+const state = { kw: '', status: '', source: '' };
+
+/* ---------- 来源统计卡片 ---------- */
+function renderStats() {
+  const leads = DB.load().leads;
+  const groups = {};
+  leads.forEach(l => {
+    groups[l.source] = groups[l.source] || { total: 0, won: 0 };
+    groups[l.source].total++;
+    if (l.status === 'converted') groups[l.source].won++;
+  });
+  const tones = ['tone-blue', 'tone-cyan', 'tone-purple', 'tone-green', 'tone-orange'];
+  const icons = ['users', 'target', 'send', 'refresh', 'phone'];
+  const keys = Object.keys(groups);
+  document.getElementById('js-source-stats').innerHTML = keys.map((k, i) => {
+    const g = groups[k];
+    const rate = g.total ? Math.round(g.won / g.total * 100) : 0;
+    return '<div class="stat-card"><div class="stat-icon ' + tones[i % tones.length] + '">' + ICONS[icons[i % icons.length]] + '</div>' +
+      '<div><div class="stat-value">' + g.total + ' <span style="font-size:13px;font-weight:400;color:var(--text-tertiary)">条</span></div>' +
+      '<div class="stat-label">' + k + '</div><div class="stat-foot">转化 ' + g.won + ' 条 · 转化率 ' + rate + '%</div></div></div>';
+  }).join('');
+}
+
+/* ---------- 列表 ---------- */
+function renderTable() {
+  const leads = DB.load().leads.filter(l => {
+    if (state.status && U.leadStatusTag(l.status)[1] !== state.status) return false;
+    if (state.source && l.source !== state.source) return false;
+    if (state.kw && !(l.company.includes(state.kw) || l.contact.includes(state.kw) || l.phone.includes(state.kw))) return false;
+    return true;
+  });
+  const tbody = document.getElementById('js-tbody');
+  if (!leads.length) {
+    tbody.innerHTML = '<tr><td colspan="9"><div class="table-empty">没有符合条件的线索</div></td></tr>';
+    return;
+  }
+  tbody.innerHTML = leads.map(l => {
+    const [tone, text] = U.leadStatusTag(l.status);
+    const levelTone = { A: 'red', B: 'orange', C: 'gray' }[l.level];
+    return '<tr>' +
+      '<td><span class="cell-link" data-open="' + l.id + '">' + l.company + '</span></td>' +
+      '<td>' + l.contact + '</td>' +
+      '<td class="mono">' + l.phone + '</td>' +
+      '<td>' + l.source + '</td>' +
+      '<td>' + tag(l.level, levelTone) + '</td>' +
+      '<td>' + tag(text, tone) + (l.mergedInto ? ' <span class="help-text">→ ' + l.mergedInto + '</span>' : '') + '</td>' +
+      '<td>' + l.owner + '</td>' +
+      '<td class="text-tertiary">' + l.lastFollowAt + '</td>' +
+      '<td><div class="ops">' +
+        (l.status === 'follow' ? '<button class="btn link" data-open="' + l.id + '">跟进</button>' +
+          '<button class="btn link" data-convert="' + l.id + '">转化</button>' : '') +
+        '<button class="btn link" data-open="' + l.id + '">详情</button>' +
+      '</div></td></tr>';
+  }).join('');
+  tbody.querySelectorAll('[data-open]').forEach(el => el.addEventListener('click', () => openLead(el.dataset.open)));
+  tbody.querySelectorAll('[data-convert]').forEach(el => el.addEventListener('click', () => convertLead(el.dataset.convert)));
+}
+
+document.getElementById('js-search').addEventListener('click', () => {
+  state.kw = document.getElementById('js-kw').value.trim();
+  state.status = document.getElementById('js-status').value;
+  state.source = document.getElementById('js-source').value;
+  renderTable();
+});
+document.getElementById('js-kw').addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('js-search').click(); });
+
+/* ---------- 线索详情抽屉 ---------- */
+function openLead(id) {
+  const l = DB.load().leads.find(x => x.id === id);
+  const [tone, text] = U.leadStatusTag(l.status);
+  const body =
+    '<div class="desc">' +
+    '<div class="desc-item"><span class="desc-label">公司名称</span><span class="desc-value text-bold">' + l.company + '</span></div>' +
+    '<div class="desc-item"><span class="desc-label">联系人</span><span class="desc-value">' + l.contact + ' · ' + l.phone + '</span></div>' +
+    '<div class="desc-item"><span class="desc-label">来源渠道</span><span class="desc-value">' + l.source + '</span></div>' +
+    '<div class="desc-item"><span class="desc-label">意向等级</span><span class="desc-value">' + tag(l.level, { A: 'red', B: 'orange', C: 'gray' }[l.level]) + '</span></div>' +
+    '<div class="desc-item"><span class="desc-label">状态</span><span class="desc-value">' + tag(text, tone) + '</span></div>' +
+    '<div class="desc-item"><span class="desc-label">负责人</span><span class="desc-value">' + l.owner + '</span></div>' +
+    '<div class="desc-item"><span class="desc-label">创建时间</span><span class="desc-value">' + l.createdAt + '</span></div>' +
+    (l.convertedCustomerId ? '<div class="desc-item"><span class="desc-label">转化客户</span><span class="desc-value"><a href="customer-detail.html?id=' + l.convertedCustomerId + '">' + DB.customer(l.convertedCustomerId).name + '</a></span></div>' : '') +
+    '</div>' +
+    '<div class="card-title mt-24">跟进时间线</div>' +
+    '<div class="timeline">' + l.notes.map(n =>
+      '<div class="timeline-item"><div class="timeline-dot"></div><div class="timeline-time">' + n.date + ' · ' + n.by + '</div><div class="timeline-content">' + n.content + '</div></div>'
+    ).join('') + '</div>' +
+    '<div class="mt-16"><textarea class="textarea" id="js-follow-note" placeholder="记录一次新的跟进内容…"></textarea></div>';
+  const foot =
+    '<button class="btn" id="js-save-follow">保存跟进记录</button>' +
+    (l.status === 'follow'
+      ? '<button class="btn primary" id="js-do-convert">转化为客户</button>'
+      : '');
+
+  Drawer.open({ title: '线索详情 · ' + l.id, body, foot });
+  const saveBtn = document.getElementById('js-save-follow');
+  if (saveBtn) saveBtn.addEventListener('click', () => {
+    const v = document.getElementById('js-follow-note').value.trim();
+    if (!v) { Toast.show('请填写跟进内容', 'warning'); return; }
+    const db = DB.load();
+    const lead = db.leads.find(x => x.id === id);
+    lead.notes.unshift({ date: TODAY, by: '当前用户', content: v });
+    lead.lastFollowAt = TODAY;
+    DB.persist(db);
+    Toast.show('跟进记录已保存');
+    Drawer.close();
+    renderTable();
+  });
+  const cvt = document.getElementById('js-do-convert');
+  if (cvt) cvt.addEventListener('click', () => convertLead(id));
+}
+
+/* ---------- 转化（F4 线索转化生成客户） ---------- */
+function convertLead(id) {
+  const db = DB.load();
+  const l = db.leads.find(x => x.id === id);
+  confirmDialog(
+    '将线索 <b>' + l.company + '</b> 转化为客户档案？<br>' +
+    '<span class="help-text">转化后线索状态置为「已转化」，自动生成客户主体并预登记联系人（' + l.contact + ' ' + l.phone + '），后续可登记合同与项目。</span>',
+    () => {
+      const cid = 'C' + (Math.max(...db.customers.map(c => +c.id.slice(1))) + 1);
+      const today = TODAY;
+      db.customers.push({
+        id: cid, name: l.company, industry: '待分类', level: '普通客户', owner: l.owner,
+        createdAt: today, status: '进行中',
+        contacts: [{ name: l.contact, phone: l.phone, role: '联系人', bound: false, boundAt: null }],
+        timeline: [
+          { date: today, content: '线索 ' + l.id + ' 转化建户', tone: 'blue' },
+          { date: today, content: '预登记联系人 ' + l.contact + '（' + l.phone + '），待小程序授权绑定', tone: 'gray' },
+        ],
+      });
+      l.status = 'converted';
+      l.convertedCustomerId = cid;
+      db.auditLogs.unshift({ id: 'G' + (Date.now() % 100000), time: U.now(), user: '当前用户', action: '线索转化', target: '线索 ' + l.id + ' ' + l.company, detail: '生成客户 ' + cid });
+      DB.persist(db);
+      Toast.show('已转化并生成客户档案，正在打开客户详情…');
+      setTimeout(() => location.href = 'customer-detail.html?id=' + cid, 900);
+    }, '确认转化');
+}
+
+/* ---------- 查重逻辑 ---------- */
+function findDups(company, phone, excludeId) {
+  return DB.load().leads.filter(l =>
+    l.id !== excludeId && l.status !== 'merged' &&
+    (phone && l.phone === phone || company && l.company.includes(company.trim()) || (company && l.company.includes(company.trim().replace(/(集团|有限)?公司(集团)?$/, '')) && company.trim().length >= 4))
+  );
+}
+
+function dupHintHtml(dups) {
+  if (!dups.length) return '';
+  return '<div class="alert warning mt-8" id="js-dup-hint">' +
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg>' +
+    '<div><b>查重命中 ' + dups.length + ' 条疑似重复线索：</b><br>' +
+    dups.map(d => '<span class="cell-link" data-goto="' + d.id + '">' + d.company + '（' + d.contact + ' · ' + d.phone + '）</span>').join('<br>') +
+    '<div class="mt-8">同一手机号精确命中 / 公司名模糊命中。建议打开核对后<b>合并</b>，避免撞单。</div></div></div>';
+}
+
+function bindDupCheck() {
+  const phoneEl = document.getElementById('js-f-phone');
+  const compEl = document.getElementById('js-f-company');
+  let holder = document.getElementById('js-dup-holder');
+  const check = () => {
+    const dups = findDups(compEl.value.trim(), phoneEl.value.trim());
+    let h = document.getElementById('js-dup-hint');
+    if (dups.length) {
+      if (!h) { h = document.createElement('div'); holder.appendChild(h); }
+      h.outerHTML = dupHintHtml(dups);
+      h = document.getElementById('js-dup-hint');
+      h.querySelectorAll('[data-goto]').forEach(el => el.addEventListener('click', () => openMerge(el.dataset.goto)));
+    } else if (h) h.remove();
+  };
+  phoneEl.addEventListener('blur', check);
+  compEl.addEventListener('blur', check);
+}
+
+/* ---------- 新建线索 ---------- */
+document.getElementById('js-new-lead').addEventListener('click', () => {
+  const body =
+    '<div class="form">' +
+    '<div class="form-item"><label class="form-label required">公司名称</label><div class="form-control"><input class="input" id="js-f-company" placeholder="如：杭州临安竹韵民宿"></div></div>' +
+    '<div class="form-item"><label class="form-label required">联系人</label><div class="form-control"><input class="input" id="js-f-contact" placeholder="姓名"></div></div>' +
+    '<div class="form-item"><label class="form-label required">手机号</label><div class="form-control"><input class="input" id="js-f-phone" placeholder="失焦时自动查重（精确匹配）"><div id="js-dup-holder"></div></div></div>' +
+    '<div class="form-item"><label class="form-label">来源渠道</label><div class="form-control"><select class="select" id="js-f-source"><option>老客户转介绍</option><option>百度搜索</option><option>抖音私信</option><option>行业展会</option><option>朋友介绍</option><option>官网留言</option></select></div></div>' +
+    '<div class="form-item"><label class="form-label">意向等级</label><div class="form-control"><select class="select" id="js-f-level"><option>A</option><option>B</option><option selected>C</option></select></div></div>' +
+    '<div class="form-item"><label class="form-label">备注</label><div class="form-control"><textarea class="textarea" id="js-f-note" placeholder="沟通要点…"></textarea></div></div>' +
+    '</div>';
+  const foot = '<button class="btn" data-act="cancel">取消</button><button class="btn primary" data-act="save">保存线索</button>';
+  const mask = Modal.open({ title: '录入线索', body, foot, wide: true });
+  bindDupCheck();
+  mask.querySelector('[data-act="cancel"]').addEventListener('click', () => Modal.close());
+  mask.querySelector('[data-act="save"]').addEventListener('click', () => {
+    const company = document.getElementById('js-f-company').value.trim();
+    const contact = document.getElementById('js-f-contact').value.trim();
+    const phone = document.getElementById('js-f-phone').value.trim();
+    if (!company || !contact || !/^1\d{10}$/.test(phone)) { Toast.show('请完整填写公司名、联系人与 11 位手机号', 'warning'); return; }
+    const dups = findDups(company, phone);
+    if (dups.length) {
+      Toast.show('存在疑似重复线索，请先处理查重提示（打开核对或合并）', 'warning');
+      return;
+    }
+    const db = DB.load();
+    const id = 'L' + (Math.max(...db.leads.map(x => +x.id.slice(1))) + 1);
+    db.leads.unshift({
+      id, company, contact, phone,
+      source: document.getElementById('js-f-source').value,
+      level: document.getElementById('js-f-level').value,
+      status: 'follow', owner: '王雪', createdAt: TODAY, lastFollowAt: TODAY,
+      notes: document.getElementById('js-f-note').value.trim() ? [{ date: TODAY, by: '王雪', content: document.getElementById('js-f-note').value.trim() }] : [],
+    });
+    DB.persist(db);
+    Modal.close();
+    Toast.show('线索 ' + id + ' 已创建');
+    renderStats(); renderTable();
+  });
+});
+
+/* ---------- 合并（F3） ---------- */
+function openMerge(dupId) {
+  const db = DB.load();
+  const dup = db.leads.find(x => x.id === dupId);
+  const others = db.leads.filter(x => x.status === 'follow' && x.id !== dupId);
+  const body =
+    '<div class="alert info">选择<b>合并目标</b>：以目标线索为准保留，当前线索的跟进记录会追加到目标的时间线（倒序插入），随后置为「已合并」。</div>' +
+    '<div class="form mt-16">' +
+    '<div class="form-item"><label class="form-label">当前线索</label><div class="form-control"><b>' + dup.company + '</b> · ' + dup.contact + ' · ' + dup.phone + '</div></div>' +
+    '<div class="form-item"><label class="form-label required">合并到</label><div class="form-control"><select class="select" id="js-merge-target">' +
+    others.map(o => '<option value="' + o.id + '">' + o.id + ' · ' + o.company + '（' + o.contact + ' · ' + o.phone + '）</option>').join('') +
+    '</select></div></div>' +
+    '<div class="form-item"><label class="form-label">保留记录</label><div class="form-control"><label class="checkbox"><input type="checkbox" id="js-merge-notes" checked> 合并跟进时间线（推荐）</label></div></div>' +
+    '</div>';
+  const foot = '<button class="btn" data-act="cancel">取消</button><button class="btn primary" data-act="go">执行合并</button>';
+  const mask = Modal.open({ title: '合并重复线索', body, foot });
+  mask.querySelector('[data-act="cancel"]').addEventListener('click', () => Modal.close());
+  mask.querySelector('[data-act="go"]').addEventListener('click', () => {
+    const targetId = document.getElementById('js-merge-target').value;
+    const db2 = DB.load();
+    const from = db2.leads.find(x => x.id === dupId);
+    const to = db2.leads.find(x => x.id === targetId);
+    if (document.getElementById('js-merge-notes').checked) {
+      from.notes.forEach(n => to.notes.push({ date: n.date, by: n.by, content: '[合并自 ' + from.id + '] ' + n.content }));
+      to.notes.sort((a, b) => b.date.localeCompare(a.date));
+    }
+    from.status = 'merged';
+    from.mergedInto = to.id;
+    db2.auditLogs.unshift({ id: 'G' + (Date.now() % 100000), time: U.now(), user: '当前用户', action: '线索合并', target: from.id + ' → ' + to.id, detail: '保留跟进记录，' + from.company + ' 置为已合并' });
+    DB.persist(db2);
+    Modal.close();
+    Toast.show('已合并到 ' + to.id + '，跟进记录已保留');
+    renderStats(); renderTable();
+  });
+}
+
+renderStats();
+renderTable();
+</script>
+</body>
+</html>

@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>客户档案 · 客户全生命周期系统</title>
+<link rel="stylesheet" href="../assets/base.css?v=20261112">
+</head>
+<body class="app">
+<aside class="sidebar" id="js-sidebar"></aside>
+<div class="main">
+  <header class="topbar" id="js-topbar"></header>
+  <main class="content">
+
+    <div class="page-header">
+      <div>
+        <h1>客户档案</h1>
+        <div class="sub">客户主体档案与联系人绑定维护 · 手机号与线索库联动查重</div>
+      </div>
+      <div class="actions">
+        <button class="btn primary" id="js-new-customer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>新建客户</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="search-bar">
+        <input class="input" id="js-kw" placeholder="搜索公司名 / 联系人 / 手机号" style="width:260px" aria-label="搜索">
+        <select class="select" id="js-industry" aria-label="行业筛选"><option value="">全部行业</option></select>
+        <select class="select" id="js-status" aria-label="状态筛选">
+          <option value="">全部状态</option><option>进行中</option><option>维护期</option>
+        </select>
+        <button class="btn" id="js-search">查询</button>
+      </div>
+
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr>
+            <th>公司名称</th><th>行业</th><th>级别</th><th>联系人</th><th>项目数</th><th>状态</th><th>负责人</th><th>创建时间</th><th>操作</th>
+          </tr></thead>
+          <tbody id="js-tbody"></tbody>
+        </table>
+      </div>
+
+      <div class="help-text" style="margin-top:12px">线索转化会自动建户，这里主要补录存量客户；新建时手机号会与客户联系人库、线索库做精确查重，命中可选择性强制创建。</div>
+    </div>
+  </main>
+</div>
+
+<script src="../assets/mock.js?v=20261112"></script>
+<script src="../assets/shell.js?v=20261112"></script>
+<script>
+Shell.render('customers');
+
+const state = { kw: '', industry: '', status: '' };
+const ROLE_NAME = { admin: '柯总', sales: '王雪', pm: '李达', support: '赵磊' };
+
+/* ---------- 筛选 ---------- */
+function renderIndustryOptions() {
+  const sel = document.getElementById('js-industry');
+  const industries = [...new Set(DB.load().customers.map(c => c.industry))];
+  sel.innerHTML = '<option value="">全部行业</option>' + industries.map(i => '<option>' + i + '</option>').join('');
+  sel.value = state.industry;
+}
+
+function renderTable() {
+  const db = DB.load();
+  const list = db.customers.filter(c => {
+    if (state.industry && c.industry !== state.industry) return false;
+    if (state.status && c.status !== state.status) return false;
+    if (state.kw) {
+      const inContacts = (c.contacts || []).some(ct => ct.name.includes(state.kw) || ct.phone.includes(state.kw));
+      if (!(c.name.includes(state.kw) || inContacts)) return false;
+    }
+    return true;
+  });
+  const tbody = document.getElementById('js-tbody');
+  if (!list.length) {
+    tbody.innerHTML = '<tr><td colspan="9"><div class="table-empty">没有符合条件的客户</div></td></tr>';
+    return;
+  }
+  tbody.innerHTML = list.map(c => {
+    const contacts = c.contacts || [];
+    const bound = contacts.filter(ct => ct.bound).length;
+    const projCount = db.projects.filter(p => p.customerId === c.id).length;
+    return '<tr>' +
+      '<td><a href="customer-detail.html?id=' + c.id + '"><b>' + c.name + '</b></a></td>' +
+      '<td>' + c.industry + '</td>' +
+      '<td>' + tag(c.level, c.level === '重点客户' ? 'red' : 'gray') + '</td>' +
+      '<td>' + contacts.length + ' 人 · ' + bound + ' 已绑定</td>' +
+      '<td>' + projCount + '</td>' +
+      '<td>' + tag(c.status, c.status === '进行中' ? 'blue' : 'green') + '</td>' +
+      '<td>' + c.owner + '</td>' +
+      '<td class="text-tertiary">' + c.createdAt + '</td>' +
+      '<td><div class="ops"><a class="btn link" href="customer-detail.html?id=' + c.id + '">详情</a></div></td>' +
+      '</tr>';
+  }).join('');
+}
+
+document.getElementById('js-search').addEventListener('click', () => {
+  state.kw = document.getElementById('js-kw').value.trim();
+  state.industry = document.getElementById('js-industry').value;
+  state.status = document.getElementById('js-status').value;
+  renderTable();
+});
+document.getElementById('js-kw').addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('js-search').click(); });
+
+/* ---------- 查重：手机号在客户联系人 / 线索库精确命中 ---------- */
+function findPhoneHits(phone) {
+  const db = DB.load();
+  const hits = [];
+  db.customers.forEach(c => (c.contacts || []).forEach(ct => {
+    if (ct.phone === phone) hits.push({ kind: '客户', label: c.name + ' · 联系人 ' + ct.name + ' ' + ct.phone });
+  }));
+  db.leads.forEach(l => {
+    if (l.phone === phone && l.status !== 'merged') {
+      hits.push({ kind: '线索', label: l.id + ' ' + l.company + ' · ' + l.contact + ' ' + l.phone + '（' + U.leadStatusTag(l.status)[1] + '）' });
+    }
+  });
+  return hits;
+}
+
+function showDupConfirm(hits, onForce) {
+  const m = Modal.open({
+    title: '查重提醒 · 手机号已存在',
+    body:
+      '<div class="alert warning">' + ICONS.alertCircle +
+      '<div><b>手机号在系统内精确命中 ' + hits.length + ' 条记录：</b><br>' +
+      hits.map(h => (h.kind === '客户' ? tag('客户', 'blue') : tag('线索', 'orange')) + ' <span class="mono">' + h.label + '</span>').join('<br>') +
+      '<div class="mt-8">同一联系人可能服务多个主体（一人多公司）。请确认非重复后再继续；若为重复线索，建议回<b>线索管理</b>执行合并，避免撞单。</div></div></div>',
+    foot: '<button class="btn" data-act="cancel">取消</button><button class="btn danger" data-act="force">仍然创建</button>',
+  });
+  m.querySelector('[data-act="cancel"]').addEventListener('click', () => Modal.close());
+  m.querySelector('[data-act="force"]').addEventListener('click', () => { Modal.close(); onForce(); });
+}
+
+/* ---------- 新建客户 ---------- */
+function doCreate(name, industry, level, contact, phone) {
+  const db = DB.load();
+  const id = 'C' + (Math.max(...db.customers.map(c => +c.id.slice(1))) + 1);
+  const role = ROLES[db.session.role] || ROLES.admin;
+  const owner = ROLE_NAME[role.id] || '当前用户';
+  db.customers.unshift({
+    id, name, industry, level, owner,
+    createdAt: TODAY, status: '进行中',
+    contacts: [{ name: contact, phone, role: '联系人', bound: false, boundAt: null }],
+    timeline: [
+      { date: TODAY, content: '手动补录客户档案，预登记联系人 ' + contact + '（' + U.maskPhone(phone) + '），待小程序授权绑定', tone: 'blue' },
+    ],
+  });
+  db.auditLogs.unshift({ id: 'G' + (Date.now() % 100000), time: U.now(), user: '当前用户', action: '新建客户', target: id + ' ' + name, detail: '手动补录 · 联系人 ' + contact + ' ' + U.maskPhone(phone) });
+  DB.persist(db);
+  Modal.close();
+  Toast.show('客户 ' + id + ' 已创建');
+  renderIndustryOptions();
+  renderTable();
+}
+
+document.getElementById('js-new-customer').addEventListener('click', () => {
+  const body =
+    '<div class="form">' +
+    '<div class="form-item"><label class="form-label required">公司名称</label><div class="form-control"><input class="input" id="js-f-name" placeholder="如：杭州临安竹韵民宿有限公司"></div></div>' +
+    '<div class="form-item"><label class="form-label required">行业</label><div class="form-control"><select class="select" id="js-f-industry"><option>物流货运</option><option>电商零售</option><option>教育培训</option><option>纺织外贸</option><option>餐饮连锁</option><option>其他</option></select></div></div>' +
+    '<div class="form-item"><label class="form-label required">级别</label><div class="form-control"><select class="select" id="js-f-level"><option>普通客户</option><option>重点客户</option></select></div></div>' +
+    '<div class="form-item"><label class="form-label required">联系人</label><div class="form-control"><input class="input" id="js-f-contact" placeholder="姓名"></div></div>' +
+    '<div class="form-item"><label class="form-label required">手机号</label><div class="form-control"><input class="input" id="js-f-phone" placeholder="11 位手机号，保存时自动查重"><div class="tip">将与现有客户联系人、线索库做手机号精确查重。</div></div></div>' +
+    '</div>';
+  const foot = '<button class="btn" data-act="cancel">取消</button><button class="btn primary" data-act="save">保存</button>';
+  const mask = Modal.open({ title: '新建客户', body, foot });
+  mask.querySelector('[data-act="cancel"]').addEventListener('click', () => Modal.close());
+  mask.querySelector('[data-act="save"]').addEventListener('click', () => {
+    const name = document.getElementById('js-f-name').value.trim();
+    const industry = document.getElementById('js-f-industry').value;
+    const level = document.getElementById('js-f-level').value;
+    const contact = document.getElementById('js-f-contact').value.trim();
+    const phone = document.getElementById('js-f-phone').value.trim();
+    if (!name || !contact || !/^1\d{10}$/.test(phone)) { Toast.show('请完整填写公司名、联系人，手机号须为 11 位数字', 'warning'); return; }
+    const hits = findPhoneHits(phone);
+    if (hits.length) { showDupConfirm(hits, () => doCreate(name, industry, level, contact, phone)); return; }
+    doCreate(name, industry, level, contact, phone);
+  });
+});
+
+renderIndustryOptions();
+renderTable();
+</script>
+</body>
+</html>

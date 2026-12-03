@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>客户详情 · 客户全生命周期系统</title>
+<link rel="stylesheet" href="../assets/base.css?v=20261112">
+</head>
+<body class="app">
+<aside class="sidebar" id="js-sidebar"></aside>
+<div class="main">
+  <header class="topbar" id="js-topbar"></header>
+  <main class="content" id="js-page"></main>
+</div>
+
+<script src="../assets/mock.js?v=20261112"></script>
+<script src="../assets/shell.js?v=20261112"></script>
+<script>
+const cid = U.qs('id') || 'C1';
+let curTab = 'contacts';
+
+Shell.render('customers');
+
+const C_STATUS_TAG = { '进行中': ['blue', '进行中'], '维护期': ['green', '维护期'] };
+const SHAPE_TONE = { web: 'blue', miniapp: 'green', cloud: 'orange' };
+
+function descItem(label, valueHtml) {
+  return '<div class="desc-item"><span class="desc-label">' + label + '</span><span class="desc-value">' + valueHtml + '</span></div>';
+}
+const v = id => document.getElementById(id).value.trim();
+
+/* ---------- 页面主结构 ---------- */
+function render() {
+  const c = DB.customer(cid);
+  const page = document.getElementById('js-page');
+
+  if (!c) {
+    document.title = '客户详情 · 客户全生命周期系统';
+    page.innerHTML =
+      '<div class="page-header"><div><h1>客户详情</h1></div>' +
+      '<div class="actions"><a class="btn" href="customers.html">返回客户列表</a></div></div>' +
+      '<div class="card"><div class="empty">' + ICONS.users +
+      '<div style="font-size:15px;font-weight:600;margin-bottom:4px">未找到客户「' + cid + '」</div>' +
+      '<div class="empty-desc">链接参数可能有误，或演示数据已被重置，可从客户列表重新进入。</div>' +
+      '<div class="mt-16"><a class="btn primary" href="customers.html">返回客户列表</a></div></div></div>';
+    return;
+  }
+
+  const [stTone, stText] = C_STATUS_TAG[c.status] || ['gray', c.status];
+  const contacts = c.contacts || [];
+  const bound = contacts.filter(ct => ct.bound).length;
+  document.title = c.name + ' · 客户详情';
+
+  page.innerHTML =
+    '<div class="page-header">' +
+    '  <div>' +
+    '    <h1>' + c.name + ' ' + tag(stText, stTone) + '</h1>' +
+    '    <div class="sub">' + c.industry + ' · 负责人 ' + c.owner + ' · 建档 ' + c.createdAt + '</div>' +
+    '  </div>' +
+    '  <div class="actions">' +
+    '    <button class="btn" id="js-add-contact">' + ICONS.plus + '添加联系人</button>' +
+    '    <button class="btn primary" id="js-add-contract">' + ICONS.file + '登记合同</button>' +
+    '  </div>' +
+    '</div>' +
+
+    '<div class="card"><div class="desc">' +
+    descItem('客户编号', '<span class="mono">' + c.id + '</span>') +
+    descItem('行业', c.industry) +
+    descItem('级别', tag(c.level, c.level === '重点客户' ? 'red' : 'gray')) +
+    descItem('负责人', c.owner) +
+    descItem('创建时间', c.createdAt) +
+    descItem('绑定联系人', '<b>' + bound + '</b> / ' + contacts.length + ' <span class="help-text">已绑定 ' + bound + ' · 共 ' + contacts.length + ' 人</span>') +
+    '</div></div>' +
+
+    '<div class="card">' +
+    '  <div class="tabs" id="js-tabs">' +
+    '    <button class="tab' + (curTab === 'contacts' ? ' active' : '') + '" data-tab="contacts">联系人</button>' +
+    '    <button class="tab' + (curTab === 'contracts' ? ' active' : '') + '" data-tab="contracts">合同</button>' +
+    '    <button class="tab' + (curTab === 'projects' ? ' active' : '') + '" data-tab="projects">项目</button>' +
+    '    <button class="tab' + (curTab === 'resources' ? ' active' : '') + '" data-tab="resources">云资源</button>' +
+    '    <button class="tab' + (curTab === 'tickets' ? ' active' : '') + '" data-tab="tickets">工单</button>' +
+    '    <button class="tab' + (curTab === 'timeline' ? ' active' : '') + '" data-tab="timeline">跟进时间线</button>' +
+    '  </div>' +
+    '  <div id="js-tab-body"></div>' +
+    '</div>';
+
+  document.getElementById('js-add-contact').addEventListener('click', openAddContact);
+  document.getElementById('js-add-contract').addEventListener('click', openAddContract);
+  document.querySelectorAll('#js-tabs .tab').forEach(t => t.addEventListener('click', () => {
+    document.querySelectorAll('#js-tabs .tab').forEach(x => x.classList.remove('active'));
+    t.classList.add('active');
+    curTab = t.dataset.tab;
+    renderTab(curTab);
+  }));
+  renderTab(curTab);
+}
+
+function switchTab(key) {
+  const tab = document.querySelector('#js-tabs .tab[data-tab="' + key + '"]');
+  if (tab) tab.click();
+}
+
+/* ---------- Tabs 内容 ---------- */
+function renderTab(key) {
+  const c = DB.customer(cid);
+  if (!c) return;
+  const box = document.getElementById('js-tab-body');
+
+  /* --- 联系人 --- */
+  if (key === 'contacts') {
+    const contacts = c.contacts || [];
+    box.innerHTML =
+      '<div class="flex-between mb-16">' +
+      '  <span class="help-text">联系人经小程序授权后完成绑定，绑定后可提交工单、上传资料、接收提醒消息。</span>' +
+      '  <button class="btn" id="js-add-contact2">' + ICONS.plus + '添加联系人</button>' +
+      '</div>' +
+      '<div class="table-wrap"><table class="table">' +
+      '<thead><tr><th>姓名</th><th>手机号</th><th>角色</th><th>绑定状态</th><th>操作</th></tr></thead><tbody>' +
+      (contacts.length ? contacts.map(ct =>
+        '<tr><td><b>' + ct.name + '</b></td>' +
+        '<td class="mono">' + ct.phone + '</td>' +
+        '<td>' + ct.role + '</td>' +
+        '<td>' + (ct.bound
+          ? tag('已绑定', 'green') + ' <span class="help-text">' + ct.boundAt + ' 授权</span>'
+          : tag('未绑定', 'gray') + ' <span class="help-text">待小程序授权</span>') + '</td>' +
+        '<td><div class="ops"><button class="btn link danger-text" data-remove="' + ct.name + '">移除</button></div></td></tr>'
+      ).join('') : '<tr><td colspan="5"><div class="table-empty">暂无联系人，点击右上角「添加联系人」预登记</div></td></tr>') +
+      '</tbody></table></div>';
+
+    document.getElementById('js-add-contact2').addEventListener('click', openAddContact);
+    box.querySelectorAll('[data-remove]').forEach(el => el.addEventListener('click', () => {
+      const name = el.dataset.remove;
+      confirmDialog('确认移除联系人 <b>' + name + '</b>？<br><span class="help-text">移除后其小程序授权与消息通道同步失效，操作将记入审计。</span>', () => {
+        const db = DB.load();
+        const cust = db.customers.find(x => x.id === cid);
+        cust.contacts = (cust.contacts || []).filter(ct => ct.name !== name);
+        db.auditLogs.unshift({ id: 'G' + (Date.now() % 100000), time: U.now(), user: '当前用户', action: '移除联系人', target: cust.name + ' · ' + name, detail: '联系人已从档案移除' });
+        DB.persist(db);
+        Toast.show('联系人 ' + name + ' 已移除');
+        render(); switchTab('contacts');
+      }, '确认移除');
+    }));
+    return;
+  }
+
+  /* --- 合同（PRD F5） --- */
+  if (key === 'contracts') {
+    const contracts = DB.contractsOf(cid);
+    box.innerHTML =
+      '<div class="flex-between mb-16"><span class="help-text">合同登记后用于项目关联与年费到期提醒（提前 30 / 7 / 1 天分档）。</span></div>' +
+      '<div class="table-wrap"><table class="table">' +
+      '<thead><tr><th>合同号</th><th>合同名称</th><th>金额</th><th>签订日</th><th>服务期限</th><th>年费 / 到期日</th><th>状态</th></tr></thead><tbody>' +
+      (contracts.length ? contracts.map(ct => {
+        const h = U.expireHint(ct.annualFeeDue);
+        return '<tr>' +
+          '<td class="mono">' + ct.no + '</td>' +
+          '<td class="wrap-cell"><b>' + ct.name + '</b></td>' +
+          '<td class="mono">' + U.money(ct.amount) + '</td>' +
+          '<td>' + ct.signDate + '</td>' +
+          '<td>' + ct.serviceStart + ' ~ ' + ct.serviceEnd + '</td>' +
+          '<td>' + U.money(ct.annualFee) + ' ' + tag(h.text, h.tone) + '<div class="help-text">年费到期 ' + ct.annualFeeDue + '</div></td>' +
+          '<td>' + tag(ct.status, { '履行中': 'blue' }[ct.status] || 'gray') + '</td></tr>';
+      }).join('') : '<tr><td colspan="7"><div class="table-empty">暂无合同，点击右上角「登记合同」补录</div></td></tr>') +
+      '</tbody></table></div>';
+    return;
+  }
+
+  /* --- 项目 --- */
+  if (key === 'projects') {
+    const projects = DB.projectsOf(cid);
+    box.innerHTML =
+      '<div class="table-wrap"><table class="table">' +
+      '<thead><tr><th>项目</th><th>形态</th><th>状态</th><th style="width:30%">清单进度（已确认 / 总数）</th></tr></thead><tbody>' +
+      (projects.length ? projects.map(p => {
+        const total = (p.checklist || []).length;
+        const confirmed = (p.checklist || []).filter(i => i.status === '已确认').length;
+        const pct = total ? Math.round(confirmed / total * 100) : 0;
+        const [stTone, stText] = U.projectStatusTag(p.status);
+        return '<tr>' +
+          '<td><a href="project-detail.html?id=' + p.id + '"><b>' + p.name + '</b></a><div class="help-text">' + p.id + ' · 负责人 ' + p.owner + '</div></td>' +
+          '<td>' + (p.shapes || []).map(s => tag(U.shapeLabel(s), SHAPE_TONE[s] || 'gray')).join(' ') + '</td>' +
+          '<td>' + tag(stText, stTone) + '</td>' +
+          '<td>' + (total
+            ? '<div class="progress"><div class="progress-track"><div class="progress-fill' + (pct >= 100 ? ' success' : '') + '" style="width:' + pct + '%"></div></div><span class="progress-num">' + confirmed + '/' + total + '</span></div>'
+            : '<span class="text-tertiary">—</span>') + '</td></tr>';
+      }).join('') : '<tr><td colspan="4"><div class="table-empty">暂无关联项目</div></td></tr>') +
+      '</tbody></table></div>';
+    return;
+  }
+
+  /* --- 云资源（内部视角） --- */
+  if (key === 'resources') {
+    const resources = DB.resourcesOf(cid);
+    box.innerHTML =
+      '<div class="alert info mb-16">' + ICONS.info + '<div><b>内部视角：</b>成本价仅内部可见，客户端（小程序）接口不含成本价字段，仅展示售价。</div></div>' +
+      '<div class="table-wrap"><table class="table">' +
+      '<thead><tr><th>类型</th><th>资源名</th><th>到期</th><th>规格</th><th>成本价/月 <span class="help-text">(内部)</span></th><th>售价/月</th><th>控制台</th></tr></thead><tbody>' +
+      (resources.length ? resources.map(r => {
+        const [tTone, tText] = U.resTypeTag(r.type);
+        const exp = U.expireHint(r.expireAt);
+        return '<tr>' +
+          '<td>' + tag(tText, tTone) + '</td>' +
+          '<td><b>' + r.name + '</b><div class="help-text mono">' + r.instanceId + '</div></td>' +
+          '<td>' + r.expireAt + ' ' + tag(exp.text, exp.tone) + '</td>' +
+          '<td class="wrap-cell">' + r.spec + '<div class="help-text">' + r.region + '</div></td>' +
+          '<td class="mono">' + U.money(r.costMonthly) + '</td>' +
+          '<td><b class="mono">' + U.money(r.saleMonthly) + '</b></td>' +
+          '<td><a class="btn link" href="' + r.consoleUrl + '" target="_blank" rel="noopener">' + ICONS.external + ' 控制台</a></td></tr>';
+      }).join('') : '<tr><td colspan="7"><div class="table-empty">暂无云资源，可在云账号管理绑定 AK 后同步</div></td></tr>') +
+      '</tbody></table></div>';
+    return;
+  }
+
+  /* --- 工单 --- */
+  if (key === 'tickets') {
+    const tickets = DB.ticketsOf(cid);
+    box.innerHTML =
+      '<div class="flex-between mb-16"><span class="help-text">点击工单进入「工单管理」查看处理时间线与回复。</span></div>' +
+      '<div class="table-wrap"><table class="table">' +
+      '<thead><tr><th>工单号</th><th>标题</th><th>状态</th><th>指派</th><th>创建时间</th></tr></thead><tbody>' +
+      (tickets.length ? tickets.map(t => {
+        const [tone, text] = U.ticketStatusTag(t.status);
+        return '<tr>' +
+          '<td class="mono"><a href="tickets.html">' + t.id + '</a></td>' +
+          '<td class="wrap-cell"><a href="tickets.html">' + t.title + '</a><div class="help-text">' + t.projectName + '</div></td>' +
+          '<td>' + tag(text, tone) + '</td>' +
+          '<td>' + (t.assignee || '<span class="text-tertiary">未指派</span>') + '</td>' +
+          '<td class="text-tertiary">' + t.createdAt + '</td></tr>';
+      }).join('') : '<tr><td colspan="5"><div class="table-empty">暂无工单</div></td></tr>') +
+      '</tbody></table></div>';
+    return;
+  }
+
+  /* --- 跟进时间线 --- */
+  if (key === 'timeline') {
+    const tl = c.timeline || [];
+    box.innerHTML = tl.length
+      ? '<div class="timeline">' + tl.map(n =>
+          '<div class="timeline-item' + (n.tone === 'green' ? ' tone-green' : n.tone === 'red' ? ' tone-red' : n.tone === 'gray' ? ' tone-gray' : '') + '">' +
+          '<div class="timeline-dot"></div>' +
+          '<div class="timeline-time">' + n.date + '</div>' +
+          '<div class="timeline-content">' + n.content + '</div></div>').join('') + '</div>'
+      : '<div class="empty">' + ICONS.clock + '<div class="empty-desc">暂无跟进记录</div></div>';
+    return;
+  }
+}
+
+/* ---------- 添加联系人 ---------- */
+function openAddContact() {
+  const c = DB.customer(cid);
+  if (!c) return;
+  const m = Modal.open({
+    title: '添加联系人 · ' + c.name,
+    body:
+      '<div class="form">' +
+      '<div class="form-item"><label class="form-label required">姓名</label><div class="form-control"><input class="input" id="js-ct-name" placeholder="姓名"></div></div>' +
+      '<div class="form-item"><label class="form-label required">手机号</label><div class="form-control"><input class="input" id="js-ct-phone" placeholder="11 位手机号"><div class="tip">保存后待客户在小程序完成授权即自动绑定。</div></div></div>' +
+      '<div class="form-item"><label class="form-label">角色</label><div class="form-control"><input class="input" id="js-ct-role" placeholder="如：信息部经理（默认「联系人」）"></div></div>' +
+      '</div>',
+    foot: '<button class="btn" data-act="cancel">取消</button><button class="btn primary" data-act="save">保存</button>',
+  });
+  m.querySelector('[data-act="cancel"]').addEventListener('click', () => Modal.close());
+  m.querySelector('[data-act="save"]').addEventListener('click', () => {
+    const name = v('js-ct-name');
+    const phone = v('js-ct-phone');
+    const role = v('js-ct-role') || '联系人';
+    if (!name || !/^1\d{10}$/.test(phone)) { Toast.show('请填写姓名与 11 位手机号', 'warning'); return; }
+    const db = DB.load();
+    db.customers.find(x => x.id === cid).contacts.push({ name, phone, role, bound: false, boundAt: null });
+    db.auditLogs.unshift({ id: 'G' + (Date.now() % 100000), time: U.now(), user: '当前用户', action: '添加联系人', target: c.name + ' · ' + name, detail: '预登记 ' + U.maskPhone(phone) + '，待小程序授权绑定' });
+    DB.persist(db);
+    Modal.close();
+    Toast.show('联系人 ' + name + ' 已添加，待小程序授权绑定');
+    render(); switchTab('contacts');
+  });
+}
+
+/* ---------- 登记合同（PRD F5） ---------- */
+function openAddContract() {
+  const c = DB.customer(cid);
+  if (!c) return;
+  const no = 'HT-' + TODAY.replace(/-/g, '') + '-' + String(Math.floor(1000 + Math.random() * 9000));
+  const m = Modal.open({
+    title: '登记合同 · ' + c.name,
+    body:
+      '<div class="form">' +
+      '<div class="form-item"><label class="form-label">合同号</label><div class="form-control"><input class="input" id="js-c-no" value="' + no + '" readonly><div class="tip">按规则自动生成（HT-YYYYMMDD-随机后缀）。</div></div></div>' +
+      '<div class="form-item"><label class="form-label required">合同名称</label><div class="form-control"><input class="input" id="js-c-name" placeholder="如：官网改版开发合同"></div></div>' +
+      '<div class="form-item"><label class="form-label required">合同金额（元）</label><div class="form-control"><input class="input" id="js-c-amount" type="number" min="0" placeholder="如：98000"></div></div>' +
+      '<div class="form-item"><label class="form-label">签订日</label><div class="form-control"><input class="input" id="js-c-sign" type="date" value="' + TODAY + '"></div></div>' +
+      '<div class="form-item"><label class="form-label required">服务期限</label><div class="form-control"><div class="flex"><input class="input" id="js-c-start" type="date" value="' + TODAY + '"><span class="text-tertiary">至</span><input class="input" id="js-c-end" type="date"></div></div></div>' +
+      '<div class="form-item"><label class="form-label">年服务费（元）</label><div class="form-control"><input class="input" id="js-c-fee" type="number" min="0" placeholder="如：12000（可留空）"></div></div>' +
+      '<div class="form-item"><label class="form-label">年费到期日</label><div class="form-control"><input class="input" id="js-c-feedue" type="date"><div class="tip">年费到期前将按提醒规则分档提醒（提前 30 / 7 / 1 天）。</div></div></div>' +
+      '</div>',
+    foot: '<button class="btn" data-act="cancel">取消</button><button class="btn primary" data-act="save">保存合同</button>',
+  });
+  m.querySelector('[data-act="cancel"]').addEventListener('click', () => Modal.close());
+  m.querySelector('[data-act="save"]').addEventListener('click', () => {
+    const name = v('js-c-name');
+    const amount = parseFloat(v('js-c-amount'));
+    const signDate = v('js-c-sign') || TODAY;
+    const serviceStart = v('js-c-start') || TODAY;
+    const serviceEnd = v('js-c-end');
+    const annualFee = parseFloat(v('js-c-fee')) || 0;
+    const annualFeeDue = v('js-c-feedue');
+    if (!name) { Toast.show('请填写合同名称', 'warning'); return; }
+    if (!(amount >= 0)) { Toast.show('请填写合法的合同金额', 'warning'); return; }
+    if (!serviceEnd) { Toast.show('请选择服务期限截止日', 'warning'); return; }
+    const db = DB.load();
+    const ctId = 'CT' + (Math.max(...db.contracts.map(x => +x.id.slice(2))) + 1);
+    db.contracts.unshift({
+      id: ctId, customerId: cid, no, name, amount,
+      signDate, serviceStart, serviceEnd, annualFee, annualFeeDue: annualFeeDue || '—', status: '履行中',
+    });
+    db.auditLogs.unshift({ id: 'G' + (Date.now() % 100000), time: U.now(), user: '当前用户', action: '登记合同', target: no + ' ' + name, detail: '金额 ' + U.money(amount) + ' · 年费 ' + U.money(annualFee) + ' · 服务期 ' + serviceStart + ' ~ ' + serviceEnd });
+    DB.persist(db);
+    Modal.close();
+    Toast.show('合同 ' + no + ' 已登记');
+    render(); switchTab('contracts');
+  });
+}
+
+render();
+</script>
+</body>
+</html>

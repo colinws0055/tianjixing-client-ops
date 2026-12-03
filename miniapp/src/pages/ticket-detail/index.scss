@@ -1,0 +1,176 @@
+.tdetail {
+  min-height: 100vh;
+  padding: 24px 24px 48px;
+  background-color: #f5f6f7;
+  box-sizing: border-box;
+
+  &__tip {
+    margin-top: 200px;
+    font-size: 28px;
+    color: #999;
+    text-align: center;
+  }
+
+  &__head {
+    padding: 32px;
+    background-color: #fff;
+    border-radius: 16px;
+  }
+
+  &__head-row {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+  }
+
+  &__title {
+    font-size: 34px;
+    font-weight: 600;
+    color: #333;
+  }
+
+  &__badge {
+    flex-shrink: 0;
+    margin-left: 16px;
+    font-size: 24px;
+    border-radius: 8px;
+    padding: 4px 16px;
+
+    // 三色徽标：待处理=橙、处理中=蓝、已关闭=灰（与列表页一致）
+    &--pending {
+      color: #fa8c16;
+      background-color: #fff7e8;
+    }
+
+    &--processing {
+      color: #1677ff;
+      background-color: #e8f1ff;
+    }
+
+    &--closed {
+      color: #999;
+      background-color: #f2f2f2;
+    }
+  }
+
+  &__meta {
+    margin-top: 16px;
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  &__meta-item {
+    margin-right: 24px;
+    font-size: 24px;
+    color: #999;
+  }
+
+  &__content {
+    margin-top: 24px;
+    padding-top: 24px;
+    border-top: 1px solid #f2f3f5;
+    font-size: 28px;
+    color: #333;
+    line-height: 1.6;
+  }
+
+  &__section {
+    margin: 32px 8px 8px;
+    font-size: 30px;
+    font-weight: 600;
+    color: #333;
+  }
+
+  &__empty {
+    margin-top: 24px;
+    font-size: 26px;
+    color: #999;
+    text-align: center;
+  }
+
+  &__comment {
+    margin-top: 20px;
+    padding: 28px 32px;
+    background-color: #fff;
+    border-radius: 16px;
+  }
+
+  &__comment-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  &__author {
+    font-size: 24px;
+    border-radius: 8px;
+    padding: 4px 16px;
+
+    // 角色标签：客户=蓝、工程师=绿
+    &--customer {
+      color: #1677ff;
+      background-color: #e8f1ff;
+    }
+
+    &--internal {
+      color: #07c160;
+      background-color: #e8f7ee;
+    }
+  }
+
+  &__time {
+    font-size: 24px;
+    color: #999;
+  }
+
+  &__comment-body {
+    margin-top: 16px;
+    font-size: 28px;
+    color: #333;
+    line-height: 1.6;
+  }
+
+  &__closed {
+    margin-top: 32px;
+    font-size: 26px;
+    color: #999;
+    text-align: center;
+  }
+
+  &__reply {
+    margin-top: 32px;
+    padding: 20px 24px;
+    background-color: #fff;
+    border-radius: 16px;
+    display: flex;
+    align-items: center;
+  }
+
+  &__input {
+    flex: 1;
+    font-size: 28px;
+    color: #333;
+    background-color: #f5f6f7;
+    border-radius: 8px;
+    padding: 16px 20px;
+    box-sizing: border-box;
+  }
+
+  &__placeholder {
+    color: #bbb;
+  }
+
+  &__send {
+    flex-shrink: 0;
+    margin-left: 20px;
+    font-size: 24px;
+    line-height: 2;
+    padding: 0 24px;
+    color: #fff;
+    background-color: #07c160;
+
+    &::after {
+      border: none;
+    }
+  }
+}

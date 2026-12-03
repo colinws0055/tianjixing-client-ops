@@ -1,0 +1,33 @@
+.login {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 200px;
+
+  &__title {
+    font-size: 40px;
+    font-weight: 600;
+    color: #333;
+  }
+
+  &__subtitle {
+    margin-top: 16px;
+    font-size: 28px;
+    color: #999;
+  }
+
+  &__btn {
+    margin-top: 120px;
+    width: 600px;
+    color: #fff;
+    background-color: #07c160;
+  }
+
+  &__msg {
+    margin-top: 48px;
+    padding: 0 40px;
+    font-size: 28px;
+    color: #666;
+    text-align: center;
+  }
+}
