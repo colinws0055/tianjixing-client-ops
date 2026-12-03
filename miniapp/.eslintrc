@@ -1,0 +1,9 @@
+// ESLint 检查 .vue 文件需要单独配置编辑器：
+// https://eslint.vuejs.org/user-guide/#editor-integrations
+{
+  "extends": ["taro/vue3"],
+  "rules": {
+    // Taro 页面文件固定为 index.vue，无法满足多词组件名规则，全局关闭
+    "vue/multi-word-component-names": "off"
+  }
+}

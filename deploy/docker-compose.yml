@@ -1,0 +1,151 @@
+# 客户全生命周期管理系统 · 单机 Docker Compose 部署（PRD §8/§9，R0 迭代）
+#
+# 形态（正式服务器，前置网关终结 TLS）：
+#   外部 https://<域名>:<端口> → 前置网关（openresty/nginx）终结 TLS → 反代到本 compose 的
+#   caddy（127.0.0.1:8080，纯 HTTP 内部网关）→ /api/* → app、其余 → 前端静态资源。
+#   部署步骤：
+#     1. 先构建前端产物：在 admin-web/ 执行 pnpm run build:ele（产物 admin-web/apps/web-ele/dist/）
+#     2. 在 deploy/ 执行：docker compose up -d --build
+#     3. 前置网关把目标域名反代到 http://127.0.0.1:8080（映射端口可用 GATEWAY_PORT 覆盖）
+#
+# 形态二（本地验证）：本机装 Docker 时可直接 compose up（默认内部 HTTP 网关），
+#   或裸跑 caddy 验证 HTTPS（Caddyfile 的直连形态说明）。
+#
+# 覆盖默认值：在 deploy/ 下编写 .env 文件（可设 MYSQL_ROOT_PASSWORD、MYSQL_DATABASE、SITE_ADDRESS、GATEWAY_PORT、AK_MASTER_KEY、WECHAT_APPID、WECHAT_SECRET、JWT_SECRET、JWT_CLIENT_SIGNINGKEY、DATABASE_SOURCE）。
+# 注意：settings.docker.yml 的 DSN 密码与 MYSQL_ROOT_PASSWORD 必须保持一致，改 .env 时两处同步改。
+
+services:
+  # ---------- 数据库 ----------
+  mysql:
+    image: mysql:8.4
+    container_name: client-ops-mysql
+    restart: unless-stopped
+    environment:
+      # root 密码用 compose 默认值（部署专用随机值，部署前按需替换）；
+      # 与 settings.docker.yml 的 DSN 保持一致，改 .env 时两处必须同步改。
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD must be set in deploy/.env}
+      # 首次启动自动建业务库，库名与 settings.docker.yml 的 DSN 一致。
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-client_ops}
+      # 时区与 app 保持一致，避免时间字段偏差。
+      TZ: Asia/Shanghai
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+    volumes:
+      # 数据卷持久化：重建容器不丢数据。
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      # 健康探测：优先 mysqladmin ping；若该镜像变体未带 mysqladmin，
+      # 回退用 mysql 客户端执行 SELECT 1（两种镜像形态下都可用）。
+      # $$ 转义使变量在容器内由 shell 展开：通过 .env 覆盖密码时探测自动跟随。
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent || mysql -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD -e 'SELECT 1'"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks:
+      - client-ops
+
+  # ---------- 后端 API ----------
+  app:
+    build:
+      # Dockerfile 在 deploy/ 下，构建上下文指向仓库 server/ 目录。
+      context: ../server
+      dockerfile: ../deploy/Dockerfile
+    image: client-ops-server:latest
+    container_name: client-ops-app
+    restart: unless-stopped
+    # 依赖 mysql 健康（不是仅启动）：migrate 与 server 都需要数据库可达。
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      TZ: Asia/Shanghai
+      # AK/SK 加密主密钥（PRD §5/§7）：云账号 AK 落库 AES-GCM 加密的唯一密钥来源。
+      # 16/24/32 字节随机串；缺失时 AK 管理接口明确报错、云同步跳过（不崩溃）。
+      # 部署前必须在 deploy/.env 写 AK_MASTER_KEY=<随机值>；一旦设定不可更换
+      # （更换后历史密文全部无法解密），换钥需离线重加密迁移。
+      AK_MASTER_KEY: ${AK_MASTER_KEY:-}
+      # 微信小程序登录凭据（PRD F11）。已接线（R4-1，经 server/config 的
+      # env 覆盖助手）：非空时覆盖 deploy/settings.docker.yml 的
+      # extend.wechat 段；留空则回落配置文件值（凭据缺失时小程序登录按
+      # 「微信登录失败」失败关闭，不影响内部后台）。
+      WECHAT_APPID: ${WECHAT_APPID:-}
+      WECHAT_SECRET: ${WECHAT_SECRET:-}
+      # 内部后台 JWT 密钥（jwt.secret，生产部署前必改项）：非空时覆盖
+      # 配置文件值；留空回落配置文件。
+      JWT_SECRET: ${JWT_SECRET:-}
+      # 小程序客户端 token 签名密钥（extend.jwt-client.signingKey）：
+      # 与 JWT_SECRET 必须取不同的值（双 token 体系隔离）；留空回落配置文件。
+      JWT_CLIENT_SIGNINGKEY: ${JWT_CLIENT_SIGNINGKEY:-}
+      # 数据库 DSN（database.source）：非空时覆盖配置文件值。注意与
+      # MYSQL_ROOT_PASSWORD / MYSQL_DATABASE 保持一致（app 连的是 mysql
+      # 服务，主机名用 mysql 而非 127.0.0.1）。
+      DATABASE_SOURCE: ${DATABASE_SOURCE:-}
+    volumes:
+      # 部署配置文件绑定挂载：改配置重启容器即可，无需重建镜像。
+      - ./settings.docker.yml:/app/config/settings.docker.yml:ro
+      # 上传文件（static/uploadfile/，见 server/app/other/apis/file.go）与
+      # 静态资源目录持久化：容器重建不丢上传。
+      - app-static:/app/static
+      # 运行期日志（logger.path → temp/logs）持久化。
+      - app-temp:/app/temp
+      # 资料文件落盘根目录（R4-2 上传持久化修复）：清单资料上传（PRD F10
+      # 三通道）经 settings.docker.yml 的 extend.upload.path 落盘到
+      # /app/data/uploads。★该卷与配置文件的 upload.path 段配对，改其一必须
+      # 同步另一处★；备份脚本 backup.ps1/backup.sh 打包同一路径
+      # （client-ops-app:/app/data/uploads）。应用侧按需自动建目录
+      # （upload/service.Save 的 os.MkdirAll），卷挂载点无需预建。
+      - app-data:/app/data
+    # 探活：/api/v1/health 是免认证存活探针，200 即存活。
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8000/api/v1/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    # 优雅停机预算（extend.shutdown 共 8s）+ 余量；与 settings.docker.yml 的 grace: 30 对应。
+    stop_grace_period: 30s
+    networks:
+      - client-ops
+
+  # ---------- 网关 ----------
+  caddy:
+    image: caddy:2
+    container_name: client-ops-caddy
+    restart: unless-stopped
+    ports:
+      # 仅内部 HTTP：默认 127.0.0.1:8080（供前置网关反代）；GATEWAY_PORT 可覆盖。
+      # TLS 由前置网关终结（见文件头部「形态一」说明）；直跑 HTTPS 验证见 Caddyfile 直连形态。
+      - "127.0.0.1:${GATEWAY_PORT:-8080}:80"
+    environment:
+      # 站点地址：默认 http://（前置网关形态，纯 HTTP 匹配任意 Host）；
+      # 直连 HTTPS 形态见 Caddyfile 注释（SITE_ADDRESS 设为域名，此时还需放开 443 端口映射）。
+      SITE_ADDRESS: ${SITE_ADDRESS:-http://}
+    volumes:
+      # Caddyfile 与证书存储持久化，避免每次重启重签证书。
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+      # 前端构建产物静态根（只读）：启动前需先在 admin-web/ 执行 pnpm run build:ele。
+      - ../admin-web/apps/web-ele/dist:/srv:ro
+    depends_on:
+      # app 健康后才开放内部网关端口：避免网关先起、后端未就绪时首波请求 502。
+      app:
+        condition: service_healthy
+    networks:
+      - client-ops
+
+networks:
+  client-ops:
+    driver: bridge
+
+volumes:
+  mysql-data:
+  app-temp:
+  app-static:
+  # R4-2 上传持久化：/app/data/uploads 落盘卷（与部署配置文件的
+  # extend.upload.path 段配对；注释与 app 服务 volumes 处同步维护）。
+  app-data:
+  caddy-data:
+  caddy-config:

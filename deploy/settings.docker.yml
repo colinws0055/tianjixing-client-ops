@@ -1,0 +1,105 @@
+# Docker Compose 部署专用配置，由 docker-compose.yml 以绑定挂载方式挂到 app 容器 /app/config/settings.docker.yml。
+# 以 server/config/settings.yml 为蓝本，改动点：
+#   1. database.source 指向 compose 内 mysql 服务（host=mysql），用户/密码/库名与 compose 环境变量取值一致；
+#   2. extend.shutdown.grace 显式声明，给优雅停机留足预算（compose stop_grace_period 已同步为 30s）；
+#   3. jwt.secret 与 extend.jwt-client.signingKey 使用部署专用随机值——部署前按需替换；
+#   4. extend.wechat 段为 R2-6 小程序登录预留（上线前必填，见该段注释）。
+# 注意：密码含特殊字符会破坏 DSN 解析，本次生成的随机值均为十六进制，可放心使用；自行更换时避免 :/@() 等字符。
+
+settings:
+  application:
+    # dev开发环境 test测试环境 prod线上环境。
+    # 内部 ≤10 人使用，这里按 prod 模式：关闭 gin 调试输出与代码生成写接口。
+    mode: prod
+    # 服务器ip，0.0.0.0 监听所有网卡。
+    host: 0.0.0.0
+    # 服务名称。
+    name: client-ops
+    # 服务端口号；Caddy 上游 reverse_proxy app:8000 与此一致。
+    port: 8000
+    readtimeout: 1
+    writertimeout: 2
+    # 数据权限功能开关。
+    enabledp: false
+  logger:
+    # 日志输出到命令行，由 docker logs 采集。
+    stdout: 'true'
+    # 日志等级, trace, debug, info, warn, error, fatal。
+    level: info
+    # 数据库日志开关。
+    enableddb: false
+  jwt:
+    # 内部后台 token 签名密钥（部署专用随机值，部署前按需替换）。
+    # 与 jwt-client.signingKey 必须取不同的值：两把密钥物理隔离双 token 体系。
+    secret: CHANGE_ME_GENERATE_A_RANDOM_JWT_SECRET
+    # token 过期时间 单位：秒。
+    timeout: 3600
+  database:
+    # 数据库类型 mysql。
+    driver: mysql
+    # 指向 compose 内 mysql 服务（服务名即主机名 mysql），库名 client_ops 与 compose 的 MYSQL_DATABASE 一致。
+    # 密码与 compose 的 MYSQL_ROOT_PASSWORD 默认值一致。
+    source: root:CHANGE_ME_MYSQL_ROOT_PASSWORD@tcp(mysql:3306)/client_ops?charset=utf8mb4&parseTime=True&loc=Local&timeout=1000ms
+    # 连接池：单实例 100 上限低于 MySQL 默认 max_connections=151。
+    maxIdleConns: 20
+    maxOpenConns: 100
+    connMaxLifeTime: 3600
+  gen:
+    # 代码生成读取的数据库名称。
+    dbname: client_ops
+    # 容器内无前端源码，仅保留字段；prod 模式下代码生成写接口已被关闭。
+    frontpath: ../admin-web/apps/web-ele/src
+  extend:
+    # rateLimit 全局入站限流，200 QPS；前端经 Caddy 单点进入。
+    rateLimit:
+      inboundQPS: 200
+    # 优雅停机预算：drain 0 + server 5 + cleanup 3 = 8s，放进 compose 的 stop_grace_period: 30s 富余充足。
+    # grace 字段显式声明后，启动时会打印预算核对结果。
+    shutdown:
+      drain: 0
+      server: 5
+      cleanup: 3
+      grace: 30
+    # 微信小程序端 token 签名密钥（部署专用随机值，部署前按需替换）。
+    # 与内部 jwt.secret 取不同的值：内部签发的 token 在 /api/client 路由组一律被拒。
+    jwt-client:
+      signingKey: CHANGE_ME_GENERATE_A_DIFFERENT_JWT_CLIENT_KEY
+      # token 过期时间 单位：秒。
+      timeout: 86400
+    # 微信小程序登录凭据（R2-6，PRD F11 登录）。★上线前必填★：
+    # 从小程序后台取得（mp.weixin.qq.com → 开发管理 → 开发设置）。
+    # 值可写本文件；compose 的 WECHAT_APPID/WECHAT_SECRET 环境变量
+    # 已接线（R4-1，经 server/config 的 env 覆盖助手）：非空时覆盖
+    # 本段，留空则回落本文件值。
+    # 两边皆空时 /api/client/login 按「微信登录失败」失败关闭，不影响内部后台。
+    wechat:
+      appid: ''
+      secret: ''
+      # 微信 API 基地址，留空用默认 https://api.weixin.qq.com。
+      baseUrl: ''
+    # gin 可信代理网段（R2-5 部署加固）：影响 ClientIP 对 X-Forwarded-For
+    # 的采信与收集页限速 key。缺省 127.0.0.1 + 172.16.0.0/12（compose 内网），
+    # 本部署形态无需改动；网关不在该网段时在此覆盖。
+    #trustedProxies:
+    #  - 127.0.0.1
+    #  - 172.16.0.0/12
+    # 资料文件落盘根目录（R4-2 上传持久化修复）：清单资料上传（PRD F10 三通道
+    # ——内部代录/外发凭码收集/小程序客户端）经 extend.upload.path 落盘到该目录，
+    # 键名小写 path。指向 compose 的 app-data 卷挂载点（docker-compose.yml
+    # app 服务 volumes 的 app-data:/app/data），容器重建不丢；缺省时回落
+    # ./uploads 落在容器可写层，重建即丢。★本段与 compose 的 app-data 卷
+    # 配对，改其一必须同步另一处★。备份脚本 backup.ps1/backup.sh 打包的
+    # 也是该目录（client-ops-app:/app/data/uploads）。
+    upload:
+      path: /app/data/uploads
+  cache:
+    # 单机部署，走进程内内存缓存。
+    memory: ''
+  queue:
+    memory:
+      # 队列缓冲长度；登录日志、操作日志消费写数据库，缓冲防突发丢弃。
+      # 仅在 logger.enableddb 为 true 时才会真正入队。
+      poolSize: 1000
+  locker:
+    # 单实例部署无并发竞争场景，留空。
+    redis: ''

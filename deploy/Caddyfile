@@ -1,0 +1,60 @@
+# Caddy 网关：API 反代 + 前端静态资源 + SPA 回退；TLS 形态由 SITE_ADDRESS 决定。
+#
+# 全局选项块必须是 Caddyfile 的第一个块，站点地址（{$SITE_ADDRESS:localhost}）在其后。
+#
+# 两种部署形态（docker-compose.yml 注入 SITE_ADDRESS）：
+#   1. 前置网关形态（正式服务器）：SITE_ADDRESS=http:// —— 纯 HTTP 站点，匹配任意 Host。
+#      TLS 由前置网关（如 openresty/nginx）终结，Caddy 只做内部网关（compose 映射 127.0.0.1:8080）。
+#   2. 直连形态（本地裸跑 caddy 验证）：不注入 → 站点为 localhost，Caddy 自动用内部 CA
+#      签发证书并走 HTTPS（需可用的 80/443 做 ACME 时自动申请证书）。
+{
+	# 需要指定 ACME 邮箱时取消下一行注释（直连形态绑真实域名时用）：
+	# email admin@example.com
+}
+
+{$SITE_ADDRESS:localhost}
+
+# ---------- API 反代 ----------
+handle /api/* {
+	# 反代到 app 容器的 8000 端口（compose 服务名 app 即内网主机名）。
+	# X-Forwarded-* 系列头 Caddy 默认已带；健康探测路径 /api/v1/health 也由此转发。
+	reverse_proxy app:8000
+}
+
+# ---------- 收集页反代（R2 外发凭码通道） ----------
+# /collect/:code 是后端 embed 的服务端路由（app/collect/web），不经前端
+# 静态资源；只反代 /api/* 时它会落到前端 SPA 回退而 404。
+handle /collect/* {
+	reverse_proxy app:8000
+}
+
+# ---------- 其余路径：前端静态资源 ----------
+handle {
+	# 静态根：compose 把 admin-web/apps/web-ele/dist 挂载到 /srv。
+	root * /srv
+	# 先找同名静态文件，找不到回退 index.html。
+	# 前端构建为 hash 路由模式（.env.production VITE_ROUTER_HISTORY=hash），
+	# 回退仅兜底直接访问未知路径的场景。
+	try_files {path} /index.html
+	file_server
+}
+
+# ---------- 压缩 ----------
+encode zstd gzip
+
+# ---------- 安全响应头 ----------
+header {
+	# 减小 MIME 嗅探风险。
+	X-Content-Type-Options "nosniff"
+	# 统一 referrer 策略。
+	Referrer-Policy "strict-origin-when-cross-origin"
+	# iframe 仅同源可嵌。
+	X-Frame-Options "SAMEORIGIN"
+	# 移除暴露服务端信息的头。
+	-Server
+}
+
+# ---------- 访问日志输出到 stdout，由 docker logs 采集 ----------
+log {
+	output stdout
+}
