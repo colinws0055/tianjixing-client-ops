@@ -1,0 +1,22 @@
+# 构建上下文为 server/；排除本地运行时产物与开发残留，避免进入构建上下文
+# （COPY . . 会把它们拷进 builder 阶段）。仓库无 .git 之外的大目录时影响小，
+# 但 temp/logs 在开发机上可能积累大量日志，逐次构建都会拖慢上下文上传。
+
+# 版本管理
+.git
+.gitignore
+
+# 本地运行时产物
+temp/
+static/uploadfile/
+
+# 本地数据库文件（sqlite 演示/开发）
+*.db
+
+# CI 配置（编译不需要；注意 server/docs/ 是 swagger 生成物且被代码 import，不可排除）
+.github/
+.claude/
+
+# 编辑器与系统残留
+.idea/
+.vscode/

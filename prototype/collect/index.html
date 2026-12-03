@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>资料收集 · 天机星软件</title>
+<link rel="stylesheet" href="../assets/base.css?v=20261112">
+<style>
+  body { background: #f0f3f8; min-height: 100vh; }
+  .stage { max-width: 460px; margin: 0 auto; padding: 28px 16px 48px; }
+  .brand { display: flex; align-items: center; gap: 10px; margin-bottom: 22px; }
+  .brand .mark {
+    width: 40px; height: 40px; border-radius: 11px; background: linear-gradient(135deg, #1677ff, #13c2c2);
+    color: #fff; display: grid; place-items: center; font-size: 17px; font-weight: 700;
+    box-shadow: 0 6px 16px rgba(22, 119, 255, .28);
+  }
+  .brand b { font-size: 16px; }
+  .brand small { display: block; color: var(--text-tertiary); font-size: 12px; font-weight: 400; }
+  .panel { background: #fff; border-radius: 14px; box-shadow: var(--shadow-card); padding: 24px 20px; }
+  .code-input {
+    width: 100%; height: 52px; text-align: center; font-size: 24px; letter-spacing: 10px;
+    border: 1.5px solid var(--border); border-radius: 10px; outline: none; text-transform: uppercase;
+    font-family: var(--font-mono); transition: border-color .2s, box-shadow .2s;
+  }
+  .code-input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(5,145,255,.12); }
+  .code-input.err { border-color: var(--error-strong); animation: shake .3s; }
+  @keyframes shake { 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
+  .ck-line { display: flex; align-items: center; gap: 10px; padding: 13px 2px; border-bottom: 1px solid #f2f3f5; }
+  .ck-line:last-child { border-bottom: 0; }
+  .foot-note { text-align: center; font-size: 11px; color: var(--text-quaternary); line-height: 1.8; margin-top: 18px; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="brand">
+    <div class="mark">客</div>
+    <div><b>天机星软件 · 资料收集</b><small>交付资料在线提交（免注册）</small></div>
+  </div>
+  <div class="panel" id="js-panel"></div>
+  <div class="foot-note">
+    本页面仅用于项目交付资料收集，凭 8 位凭码访问，有效期由服务方设置。<br>
+    为防止暴力尝试，连续输错将临时锁定（每 IP 每分钟 ≤ 10 次尝试）。<br>
+    您提交的资料仅用于贵司项目交付，不作其他用途（最小化收集）。
+  </div>
+</div>
+
+<script src="../assets/mock.js?v=20261112"></script>
+<script src="../assets/shell.js?v=20261112"></script>
+<script>
+/* 外发收集页（F10）：凭码 → 清单 → 上传归档（写回与后台共享的演示库） */
+
+const state = { link: null, project: null, uploader: localStorage.getItem('collect_name') || '' };
+
+function findLink(code) {
+  const db = DB.load();
+  for (const p of db.projects) {
+    for (const l of p.collectLinks) {
+      if (l.code.toUpperCase() === code.toUpperCase()) return { p, l };
+    }
+  }
+  return null;
+}
+
+/* ---------- 第 1 步：凭码 ---------- */
+function renderStep1(errMsg) {
+  const prefill = U.qs('code') || '';
+  document.getElementById('js-panel').innerHTML =
+    '<div style="text-align:center;margin-bottom:18px">' +
+    '<div style="font-size:16px;font-weight:600">请输入 8 位收集凭码</div>' +
+    '<div style="font-size:12.5px;color:var(--text-tertiary);margin-top:4px">凭码由项目负责同事通过微信 / 邮件发送给您</div></div>' +
+    '<input class="code-input' + (errMsg ? ' err' : '') + '" id="js-code" maxlength="8" placeholder="········" value="' + prefill + '" autocomplete="off">' +
+    (errMsg ? '<div class="alert error mt-8" style="padding:6px 12px;font-size:12.5px">' + errMsg + '</div>' : '') +
+    '<button class="btn primary lg block mt-16" id="js-go">查看我的资料清单</button>' +
+    '<details style="margin-top:14px;font-size:12.5px;color:var(--text-tertiary)">' +
+    '<summary style="cursor:pointer;text-align:center">演示提示（点开）</summary>' +
+    '<div style="margin-top:8px;line-height:1.8">当前演示库中的有效凭码：<b class="mono">H7K2M9PX</b>（明辉纺织 · 外贸展示站，2026-11-20 前有效）。<br>可试试错误凭码（如 AAAAAAAA）体验无效凭码与限速提示。</div></details>';
+  const input = document.getElementById('js-code');
+  input.focus();
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+  input.addEventListener('input', () => { input.classList.remove('err'); });
+  document.getElementById('js-go').addEventListener('click', go);
+
+  function go() {
+    const code = input.value.trim();
+    if (code.length !== 8) { renderStep1('请输入完整的 8 位凭码'); return; }
+    const hit = findLink(code);
+    if (!hit) { renderStep1('凭码无效：不存在该凭码。连续输错将触发限速锁定。'); return; }
+    if (hit.l.status !== 'active') { renderStep1('该凭码已被撤销，请联系项目负责人重新获取。'); return; }
+    if (hit.l.expiresAt < TODAY) { renderStep1('该凭码已过期（' + hit.l.expiresAt + ' 到期），请联系项目负责人重新生成。'); return; }
+    state.link = hit.l; state.project = hit.p;
+    renderStep2();
+  }
+}
+
+/* ---------- 第 2 步：清单上传 ---------- */
+function renderStep2() {
+  const p = state.project;
+  const c = DB.customer(p.customerId);
+  const items = p.checklist;
+  const done = items.filter(i => i.status !== '未收集').length;
+  document.getElementById('js-panel').innerHTML =
+    '<div style="display:flex;align-items:center;gap:8px;margin-bottom:2px">' +
+    '<b style="font-size:15.5px;flex:1">' + p.name + '</b>' + tag('凭码有效', 'green') + '</div>' +
+    '<div style="font-size:12.5px;color:var(--text-tertiary);margin-bottom:14px">' + c.name + ' · 有效期至 ' + state.link.expiresAt + '</div>' +
+
+    '<div class="alert info" style="font-size:12.5px;padding:8px 12px">上传后文件直接归档到项目资料清单，我方核对后进入交付流程。已传过的项目会显示「已收集」，无需重复提交。</div>' +
+
+    '<div class="mt-16"><div class="flex-between" style="margin-bottom:4px"><span style="font-size:13px;font-weight:600">资料清单（已提交 ' + done + ' / ' + items.length + '）</span></div>' +
+    '<div class="progress" style="margin-bottom:6px"><div class="progress-track"><div class="progress-fill" style="width:' + Math.round(done / items.length * 100) + '%"></div></div><span class="progress-num">' + items.length + ' 项</span></div></div>' +
+
+    '<div class="mt-8">' + items.map(i => {
+      const [tone, text] = U.checklistStatusTag(i.status);
+      return '<div class="ck-line"><div style="flex:1;min-width:0"><div style="font-size:13.5px;font-weight:500">' + i.name + '</div>' +
+        (i.files.length ? '<div style="font-size:11px;color:var(--text-tertiary);margin-top:2px">' + i.files[i.files.length - 1].name + '</div>' : '') +
+        '</div>' +
+        (i.status === '未收集'
+          ? '<button class="btn sm primary" data-up="' + i.id + '">' + ICONS.upload + ' 上传</button>'
+          : tag(text, tone)) +
+        '</div>';
+    }).join('') + '</div>' +
+
+    '<div class="mt-16" style="border-top:1px dashed var(--split);padding-top:14px">' +
+    '<label style="font-size:12.5px;color:var(--text-tertiary);display:block;margin-bottom:6px">您的姓名（用于归档备注）</label>' +
+    '<input class="input" id="js-uploader" placeholder="如：金志强" value="' + state.uploader + '"></div>';
+
+  document.querySelectorAll('[data-up]').forEach(el => el.addEventListener('click', () => upload(el.dataset.up)));
+}
+
+function upload(ckId) {
+  const name = (document.getElementById('js-uploader').value || '').trim() || '客户联系人';
+  state.uploader = name;
+  localStorage.setItem('collect_name', name);
+  const item = state.project.checklist.find(x => x.id === ckId);
+  const fname = item.name.replace(/[（(].*?[)）]/g, '').trim() + '.pdf';
+
+  /* 模拟选择文件 → 归档（通道：外发链接） */
+  const btn = document.querySelector('[data-up="' + ckId + '"]');
+  btn.disabled = true; btn.textContent = '上传中…';
+  setTimeout(() => {
+    const db = DB.load();
+    const it = db.projects.find(x => x.id === state.project.id).checklist.find(x => x.id === ckId);
+    if (it.status === '未收集') {
+      it.files.push({ name: fname, channel: '外发链接', by: name, date: TODAY });
+      it.status = '已收集';
+      DB.persist(db);
+    }
+    Toast.show('「' + it.name + '」已上传归档');
+    renderStep2();
+  }, 700);
+}
+
+renderStep1();
+</script>
+</body>
+</html>

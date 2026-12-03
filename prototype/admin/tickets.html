@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>工单管理 · 客户全生命周期系统</title>
+<link rel="stylesheet" href="../assets/base.css?v=20261112">
+</head>
+<body class="app">
+<aside class="sidebar" id="js-sidebar"></aside>
+<div class="main">
+  <header class="topbar" id="js-topbar"></header>
+  <main class="content">
+
+    <div class="page-header">
+      <div>
+        <h1>工单管理</h1>
+        <div class="sub">客户小程序端提交 + 内部代建两个入口 · 三态流转：待处理 → 处理中 → 已关闭</div>
+      </div>
+    </div>
+
+    <div class="alert info mb-16">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>
+      <div>客户也可以从<b>小程序端</b>直接提交工单（另一入口，与本页数据实时同步）。工单共三种状态：<b>待处理 / 处理中 / 已关闭</b>，关闭后客户端显示「已解决」。</div>
+    </div>
+
+    <div class="stat-grid mb-16" id="js-stats"></div>
+
+    <div class="card">
+      <div style="display:flex;align-items:flex-end;gap:16px;border-bottom:1px solid var(--split)">
+        <div class="tabs" id="js-tabs" style="flex:1;border-bottom:0;margin-bottom:0;align-items:flex-end">
+          <button class="tab active" data-tab="">全部</button>
+          <button class="tab" data-tab="待处理">待处理</button>
+          <button class="tab" data-tab="处理中">处理中</button>
+          <button class="tab" data-tab="已关闭">已关闭</button>
+        </div>
+        <button class="btn primary" id="js-new-ticket" style="margin-bottom:10px">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>内部代建工单
+        </button>
+      </div>
+
+      <div class="table-wrap mt-16">
+        <table class="table">
+          <thead><tr>
+            <th>工单号</th><th>客户</th><th>项目</th><th>标题</th><th>来源</th><th>状态</th><th>指派</th><th>创建时间</th><th>操作</th>
+          </tr></thead>
+          <tbody id="js-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<script src="../assets/mock.js?v=20261112"></script>
+<script src="../assets/shell.js?v=20261112"></script>
+<script>
+Shell.render('tickets');
+
+const state = { tab: '' };
+
+/* ---------- 来源标签 ---------- */
+function sourceTagHtml(s) {
+  return s === '客户小程序' ? tag('客户小程序', 'green') : tag(s || '未知', 'gray');
+}
+
+/* ---------- 统计卡 ---------- */
+function renderStats() {
+  const ts = DB.load().tickets;
+  const cnt = s => ts.filter(t => t.status === s).length;
+  const card = (label, n, tone, ic) =>
+    '<div class="stat-card"><div class="stat-icon ' + tone + '">' + ICONS[ic] + '</div>' +
+    '<div><div class="stat-value">' + n + '</div><div class="stat-label">' + label + '</div></div></div>';
+  document.getElementById('js-stats').innerHTML =
+    card('待处理', cnt('待处理'), 'tone-red', 'clock') +
+    card('处理中', cnt('处理中'), 'tone-orange', 'refresh') +
+    card('已关闭', cnt('已关闭'), 'tone-green', 'checkCircle');
+}
+
+/* ---------- 列表 ---------- */
+function renderTable() {
+  const list = DB.load().tickets
+    .filter(t => !state.tab || t.status === state.tab)
+    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  const tbody = document.getElementById('js-tbody');
+  if (!list.length) {
+    tbody.innerHTML = '<tr><td colspan="9"><div class="table-empty">暂无工单</div></td></tr>';
+    return;
+  }
+  tbody.innerHTML = list.map(t => {
+    const cust = DB.customer(t.customerId);
+    const [stTone, stText] = U.ticketStatusTag(t.status);
+    return '<tr>' +
+      '<td class="mono">' + t.id + '</td>' +
+      '<td>' + (cust ? cust.name : t.customerId) + '</td>' +
+      '<td>' + (t.projectName ? t.projectName : '<span class="text-tertiary">—</span>') + '</td>' +
+      '<td class="wrap-cell"><span class="cell-link text-bold" data-open="' + t.id + '">' + t.title + '</span></td>' +
+      '<td>' + sourceTagHtml(t.source) + '</td>' +
+      '<td>' + tag(stText, stTone) + '</td>' +
+      '<td>' + (t.assignee ? t.assignee : '<span class="text-tertiary">—</span>') + '</td>' +
+      '<td class="text-tertiary nowrap">' + t.createdAt + '</td>' +
+      '<td><div class="ops"><button class="btn link" data-open="' + t.id + '">处理</button></div></td>' +
+      '</tr>';
+  }).join('');
+  tbody.querySelectorAll('[data-open]').forEach(el => el.addEventListener('click', () => openTicket(el.dataset.open)));
+}
+
+/* ---------- 抽屉：工单内容 ---------- */
+function ticketBody(t) {
+  const cust = DB.customer(t.customerId);
+  const assigneeVal = t.assignee || '';
+  const options = ['王雪', '李达', '赵磊'].map(n =>
+    '<option' + (n === assigneeVal ? ' selected' : '') + '>' + n + '</option>').join('') +
+    '<option value=""' + (assigneeVal === '' ? ' selected' : '') + '>未指派</option>';
+
+  let zone = '';
+  if (t.status === '待处理') {
+    zone = '<button class="btn primary" id="js-start">开始处理</button><span class="help-text">开始后进入「处理中」</span>';
+  } else if (t.status === '处理中') {
+    zone = '<button class="btn primary" id="js-close-ticket">关闭工单</button><span class="help-text">关闭后客户小程序端显示「已解决」</span>';
+  } else {
+    zone = tag('已关闭', 'gray') + (t.closedAt ? '<span class="help-text">关闭于 ' + t.closedAt + '</span>' : '');
+  }
+
+  return '' +
+    '<div class="desc">' +
+    '<div class="desc-item"><span class="desc-label">工单号</span><span class="desc-value mono">' + t.id + '</span></div>' +
+    '<div class="desc-item"><span class="desc-label">客户</span><span class="desc-value">' + (cust ? cust.name : t.customerId) + '</span></div>' +
+    '<div class="desc-item"><span class="desc-label">项目</span><span class="desc-value">' + (t.projectName || '—') + '</span></div>' +
+    '<div class="desc-item"><span class="desc-label">来源</span><span class="desc-value">' + sourceTagHtml(t.source) + '</span></div>' +
+    '<div class="desc-item"><span class="desc-label">创建时间</span><span class="desc-value">' + t.createdAt + '</span></div>' +
+    '<div class="desc-item"><span class="desc-label">指派</span><span class="desc-value"><select class="select" id="js-assignee" style="width:170px">' + options + '</select></span></div>' +
+    '</div>' +
+
+    '<div class="card-title mt-24">工单描述</div>' +
+    '<div style="background:var(--fill);border-radius:var(--radius);padding:10px 14px;font-size:13px;line-height:1.7">' + (t.desc || '（无描述）') + '</div>' +
+
+    '<div class="card-title mt-24">状态流转</div>' +
+    '<div class="flex">' + zone + '</div>' +
+
+    '<div class="card-title mt-24">处理时间线</div>' +
+    '<div class="timeline">' + (t.timeline || []).map(n =>
+      '<div class="timeline-item"><div class="timeline-dot"></div>' +
+      '<div class="timeline-time">' + n.date + ' · ' + n.by + '</div>' +
+      '<div class="timeline-content">' + n.content + '</div></div>').join('') + '</div>' +
+
+    '<div class="mt-16"><textarea class="textarea" id="js-ticket-note" placeholder="添加处理备注，将追加到处理时间线…"></textarea></div>' +
+    '<div class="mt-8"><button class="btn" id="js-add-note">添加处理备注</button></div>';
+}
+
+/* ---------- 抽屉：事件绑定 ---------- */
+function bindTicket(t) {
+  const id = t.id;
+
+  const sel = document.getElementById('js-assignee');
+  sel.addEventListener('change', () => {
+    const db = DB.load();
+    const tt = db.tickets.find(x => x.id === id);
+    if (!tt) return;
+    const old = tt.assignee || '未指派';
+    const v = sel.value;
+    tt.assignee = v || null;
+    db.auditLogs.unshift({ id: 'G' + (Date.now() % 100000), time: U.now(), user: '当前用户', action: '工单指派', target: '工单 ' + id + ' ' + tt.title, detail: '指派 ' + old + ' → ' + (v || '未指派') });
+    DB.persist(db);
+    Toast.show('指派已更新为「' + (v || '未指派') + '」');
+    renderTable();
+  });
+
+  const startBtn = document.getElementById('js-start');
+  if (startBtn) startBtn.addEventListener('click', () => {
+    const db = DB.load();
+    const tt = db.tickets.find(x => x.id === id);
+    tt.status = '处理中';
+    tt.timeline.unshift({ date: U.now(), by: '当前用户', content: '开始处理。' });
+    db.auditLogs.unshift({ id: 'G' + (Date.now() % 100000), time: U.now(), user: '当前用户', action: '工单状态变更', target: '工单 ' + id + ' ' + tt.title, detail: '待处理 → 处理中' });
+    DB.persist(db);
+    Toast.show('工单已进入「处理中」');
+    renderStats(); renderTable();
+    openTicket(id);
+  });
+
+  const closeBtn = document.getElementById('js-close-ticket');
+  if (closeBtn) closeBtn.addEventListener('click', () => {
+    confirmDialog('确认关闭工单 <b>' + id + '</b>（' + t.title + '）？<br><span class="help-text">关闭后客户小程序端将显示「已解决」。</span>', () => {
+      const db = DB.load();
+      const tt = db.tickets.find(x => x.id === id);
+      tt.status = '已关闭';
+      tt.closedAt = U.now();
+      tt.timeline.unshift({ date: U.now(), by: '当前用户', content: '工单已关闭，客户端显示已解决。' });
+      db.auditLogs.unshift({ id: 'G' + (Date.now() % 100000), time: U.now(), user: '当前用户', action: '工单关闭', target: '工单 ' + id + ' ' + tt.title, detail: '处理中 → 已关闭' });
+      DB.persist(db);
+      Toast.show('工单已关闭');
+      renderStats(); renderTable();
+      openTicket(id);
+    }, '确认关闭');
+  });
+
+  document.getElementById('js-add-note').addEventListener('click', () => {
+    const v = document.getElementById('js-ticket-note').value.trim();
+    if (!v) { Toast.show('请填写备注内容', 'warning'); return; }
+    const db = DB.load();
+    const tt = db.tickets.find(x => x.id === id);
+    tt.timeline.unshift({ date: U.now(), by: '当前用户', content: v });
+    db.auditLogs.unshift({ id: 'G' + (Date.now() % 100000), time: U.now(), user: '当前用户', action: '工单备注', target: '工单 ' + id + ' ' + tt.title, detail: '添加处理备注' });
+    DB.persist(db);
+    Toast.show('处理备注已添加');
+    renderTable();
+    openTicket(id);
+  });
+}
+
+/* ---------- 打开 / 原位重渲染抽屉 ---------- */
+function openTicket(id) {
+  const t = DB.load().tickets.find(x => x.id === id);
+  if (!t) return;
+  const existing = document.getElementById('js-drawer');
+  const body = ticketBody(t);
+  if (existing) {
+    existing.querySelector('.drawer-head h3').textContent = '工单 ' + t.id + ' · ' + t.title;
+    existing.querySelector('.drawer-body').innerHTML = body;
+  } else {
+    Drawer.open({
+      title: '工单 ' + t.id + ' · ' + t.title,
+      body: body,
+      foot: '<button class="btn" onclick="Drawer.close()">关闭</button>',
+      width: '720px',
+    });
+  }
+  bindTicket(t);
+}
+
+/* ---------- 内部代建工单 ---------- */
+document.getElementById('js-new-ticket').addEventListener('click', () => {
+  const db = DB.load();
+  const body =
+    '<div class="form">' +
+    '<div class="form-item"><label class="form-label required">客户</label><div class="form-control"><select class="select" id="js-t-cust">' +
+    db.customers.map(c => '<option value="' + c.id + '">' + c.name + '</option>').join('') +
+    '</select></div></div>' +
+    '<div class="form-item"><label class="form-label">关联项目</label><div class="form-control"><select class="select" id="js-t-proj"></select><div class="tip">可选；仅列出该客户名下项目</div></div></div>' +
+    '<div class="form-item"><label class="form-label required">标题</label><div class="form-control"><input class="input" id="js-t-title" placeholder="一句话描述问题"></div></div>' +
+    '<div class="form-item"><label class="form-label">描述</label><div class="form-control"><textarea class="textarea" id="js-t-desc" placeholder="现象、影响范围、复现步骤…"></textarea></div></div>' +
+    '<div class="form-item"><label class="form-label">指派给</label><div class="form-control"><select class="select" id="js-t-assignee"><option value="">未指派</option><option>王雪</option><option>李达</option><option>赵磊</option></select></div></div>' +
+    '</div>';
+  const foot = '<button class="btn" data-act="cancel">取消</button><button class="btn primary" data-act="save">创建工单</button>';
+  const mask = Modal.open({ title: '内部代建工单', body, foot, wide: true });
+
+  const custSel = mask.querySelector('#js-t-cust');
+  const projSel = mask.querySelector('#js-t-proj');
+  const fillProj = () => {
+    const ps = DB.projectsOf(custSel.value);
+    projSel.innerHTML = '<option value="">（不关联项目）</option>' +
+      ps.map(p => '<option value="' + p.id + '">' + p.name + '</option>').join('');
+  };
+  fillProj();
+  custSel.addEventListener('change', fillProj);
+
+  mask.querySelector('[data-act="cancel"]').addEventListener('click', () => Modal.close());
+  mask.querySelector('[data-act="save"]').addEventListener('click', () => {
+    const custId = custSel.value;
+    const title = mask.querySelector('#js-t-title').value.trim();
+    const desc = mask.querySelector('#js-t-desc').value.trim();
+    const assignee = mask.querySelector('#js-t-assignee').value || null;
+    const proj = DB.project(projSel.value);
+    if (!custId || !title) { Toast.show('请填写客户与标题', 'warning'); return; }
+    const db2 = DB.load();
+    const nextNo = db2.tickets.reduce((m, x) => Math.max(m, +String(x.id).slice(1)), 1019) + 1;
+    const id = 'T' + nextNo;
+    db2.tickets.unshift({
+      id, customerId: custId, projectName: proj ? proj.name : '',
+      title, desc: desc || '（内部代建，无补充描述）',
+      status: '待处理', assignee: assignee, createdAt: U.now(), closedAt: null,
+      source: '内部代建',
+      timeline: [{ date: U.now(), by: '当前用户', content: '内部代建工单。' }],
+    });
+    const cust = DB.customer(custId);
+    db2.auditLogs.unshift({ id: 'G' + (Date.now() % 100000), time: U.now(), user: '当前用户', action: '工单代建', target: '工单 ' + id + ' ' + title, detail: '内部代建，归属 ' + (cust ? cust.name : custId) });
+    DB.persist(db2);
+    Modal.close();
+    Toast.show('工单 ' + id + ' 已创建（待处理）');
+    renderStats(); renderTable();
+  });
+});
+
+/* ---------- Tabs ---------- */
+document.querySelectorAll('#js-tabs .tab').forEach(t => t.addEventListener('click', () => {
+  document.querySelectorAll('#js-tabs .tab').forEach(x => x.classList.remove('active'));
+  t.classList.add('active');
+  state.tab = t.dataset.tab;
+  renderTable();
+}));
+
+renderStats();
+renderTable();
+</script>
+</body>
+</html>

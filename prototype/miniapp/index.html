@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>客户小程序 · 模拟器 · 客户全生命周期系统</title>
+<link rel="stylesheet" href="../assets/base.css?v=20261112">
+<style>
+  body {
+    background: linear-gradient(160deg, #f0f5ff 0%, #eef2f7 100%);
+    min-height: 100vh; display: flex; align-items: flex-start; gap: 40px;
+    padding: 40px 24px; flex-wrap: wrap; justify-content: center;
+  }
+  .side { max-width: 360px; flex: 1; min-width: 280px; }
+  .side h1 { font-size: 22px; margin-bottom: 6px; }
+  .side .sub { color: var(--text-secondary); font-size: 13px; margin-bottom: 20px; }
+  .demo-card { background: #fff; border-radius: 12px; box-shadow: var(--shadow-card); padding: 18px; margin-bottom: 16px; }
+  .demo-card h3 { font-size: 14px; margin-bottom: 10px; display: flex; align-items: center; gap: 6px; }
+  .id-opt {
+    display: flex; align-items: center; gap: 10px; width: 100%; text-align: left;
+    border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin-bottom: 8px;
+    background: #fff; cursor: pointer; transition: all .15s; font-size: 13px;
+  }
+  .id-opt:hover { border-color: var(--primary); }
+  .id-opt.cur { border-color: var(--primary); background: var(--primary-bg); }
+  .id-opt .avatar-sm { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-size: 14px; flex-shrink: 0; }
+  .id-opt b { display: block; font-size: 13px; }
+  .id-opt small { color: var(--text-tertiary); }
+  .side ul { font-size: 12.5px; color: var(--text-secondary); line-height: 2; }
+
+  /* ---------- 手机壳 ---------- */
+  .phone {
+    width: 375px; max-width: 96vw; background: #101623; border-radius: 44px; padding: 12px;
+    box-shadow: 0 24px 60px rgba(16, 30, 60, 0.28), inset 0 0 0 2px rgba(255,255,255,.06);
+    flex-shrink: 0; position: relative;
+  }
+  .screen {
+    background: #f4f5f7; border-radius: 34px; overflow: hidden; height: 700px;
+    display: flex; flex-direction: column; position: relative;
+  }
+  .notch { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); width: 110px; height: 24px; background: #101623; border-radius: 12px; z-index: 50; }
+  .m-status { height: 44px; display: flex; align-items: flex-end; justify-content: space-between; padding: 0 22px 4px; font-size: 12px; font-weight: 600; color: #111; flex-shrink: 0; }
+  .m-status .icons { display: flex; gap: 5px; align-items: center; }
+  .m-nav { height: 44px; display: flex; align-items: center; justify-content: center; position: relative; background: #f4f5f7; flex-shrink: 0; }
+  .m-nav .title { font-size: 16px; font-weight: 600; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .capsule {
+    position: absolute; right: 12px; top: 50%; transform: translateY(-50%);
+    width: 78px; height: 28px; border-radius: 14px; border: 1px solid rgba(0,0,0,.12);
+    display: flex; align-items: center; justify-content: space-around; background: rgba(255,255,255,.6);
+  }
+  .capsule span { width: 4px; height: 4px; border-radius: 50%; background: #111; }
+  .capsule svg { width: 14px; height: 14px; color: #111; }
+  .m-body { flex: 1; overflow-y: auto; }
+  .tabbar { height: 54px; background: #fff; border-top: 1px solid #ececec; display: flex; flex-shrink: 0; }
+  .tabbar .titem { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 10px; color: #999; cursor: pointer; }
+  .tabbar .titem svg { width: 22px; height: 22px; }
+  .tabbar .titem.cur { color: #07c160; }
+
+  /* ---------- 小程序内组件 ---------- */
+  .mp { padding: 12px; }
+  .mp-card { background: #fff; border-radius: 12px; padding: 14px; margin-bottom: 10px; box-shadow: 0 1px 3px rgba(0,0,0,.03); }
+  .mp-btn {
+    display: flex; align-items: center; justify-content: center; gap: 6px; height: 44px;
+    border-radius: 22px; border: 0; font-size: 15px; width: 100%; cursor: pointer;
+    background: #07c160; color: #fff; font-weight: 500;
+  }
+  .mp-btn.ghost { background: #fff; color: #333; border: 1px solid #ddd; }
+  .mp-btn.blue { background: var(--primary); }
+  .mp-btn.sm { height: 30px; border-radius: 15px; font-size: 12px; width: auto; padding: 0 14px; font-weight: 400; }
+  .ck-row { display: flex; align-items: center; gap: 10px; padding: 12px 4px; border-bottom: 1px solid #f2f2f2; }
+  .ck-row:last-child { border-bottom: 0; }
+  .ck-name { font-size: 14px; flex: 1; min-width: 0; }
+  .sheet-mask { position: absolute; inset: 0; background: rgba(0,0,0,.45); z-index: 60; display: none; }
+  .sheet-mask.open { display: block; }
+  .sheet { position: absolute; left: 0; right: 0; bottom: 0; background: #fff; border-radius: 16px 16px 0 0; z-index: 61; padding: 16px 16px 24px; transform: translateY(100%); transition: transform .25s; }
+  .sheet.open { transform: none; }
+  .sheet h4 { font-size: 15px; margin-bottom: 4px; }
+  .spin { width: 22px; height: 22px; border: 3px solid #e5e5e5; border-top-color: #07c160; border-radius: 50%; animation: spin .7s linear infinite; margin: 0 auto; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .mp-toast {
+    position: absolute; left: 50%; top: 45%; transform: translateX(-50%); z-index: 70;
+    background: rgba(0,0,0,.75); color: #fff; font-size: 13px; padding: 10px 16px; border-radius: 8px;
+    max-width: 260px; text-align: center; line-height: 1.5;
+  }
+</style>
+</head>
+<body>
+
+<div class="side">
+  <h1>客户微信小程序 · 演示模拟器</h1>
+  <div class="sub">Taro（Vue3）编译微信小程序的界面模拟 · 数据与后台原型互通（同一浏览器）</div>
+
+  <div class="demo-card">
+    <h3><span class="avatar" style="width:22px;height:22px;font-size:11px">演</span>演示身份切换</h3>
+    <div id="js-ids"></div>
+    <div class="help-text">切换后手机将回到登录页。每个身份对应一位已预登记手机号的客户联系人。</div>
+  </div>
+
+  <div class="demo-card">
+    <h3>走查要点</h3>
+    <ul>
+      <li>· <b>绑定流程</b>：选择身份 → 手机号快捷授权 → 匹配预登记手机号即自动绑定（未登记号码会走「联系管理员」分支）。</li>
+      <li>· <b>周建国（锦绣餐饮）</b>：项目清单收集中，上传 1 项资料后，去后台项目详情看状态变化。</li>
+      <li>· <b>陈敏（蓝湾物流）</b>：维护期客户，费用页只显示<b>我方售价</b>（成本价永不下发）。</li>
+      <li>· 提交的工单会实时出现在后台「工单管理」。</li>
+    </ul>
+    <a class="btn sm mt-8" href="../index.html">← 返回原型总览</a>
+  </div>
+</div>
+
+<div class="phone">
+  <div class="notch"></div>
+  <div class="screen" id="js-screen">
+    <div class="m-status"><span>9:41</span><span class="icons"><span style="font-size:10px;letter-spacing:1px">●●●●</span><span style="font-size:11px">5G</span><svg viewBox="0 0 24 14" width="20" height="13" aria-label="电量"><rect x="1" y="2" width="19" height="10" rx="2.5" fill="none" stroke="#111" stroke-width="1.4"/><rect x="3" y="4" width="13" height="6" rx="1" fill="#111"/><rect x="21.5" y="5" width="2" height="4" rx="1" fill="#111"/></svg></span></div>
+    <div class="m-nav"><div class="title" id="js-nav-title">客户服务</div><div class="capsule"><div style="display:flex;gap:3px"><span></span><span></span><span></span></div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg></div></div>
+    <div class="m-body" id="js-body"></div>
+    <div class="tabbar" id="js-tabbar" style="display:none">
+      <div class="titem" data-t="projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16a1 1 0 0 0 1-1V9a1 1 0 0 0-1-1h-8l-2-3H4a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1z"/></svg><span>项目</span></div>
+      <div class="titem" data-t="fees"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="17" cy="12" r="1.6"/></svg><span>费用</span></div>
+      <div class="titem" data-t="tickets"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9V7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2a3 3 0 0 0 0 6v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2a3 3 0 0 0 0-6z"/></svg><span>工单</span></div>
+      <div class="titem" data-t="me"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M5 21a7 7 0 0 1 14 0"/></svg><span>我的</span></div>
+    </div>
+    <div class="sheet-mask" id="js-sheet-mask"></div>
+    <div class="sheet" id="js-sheet"></div>
+  </div>
+</div>
+
+<script src="../assets/mock.js?v=20261112"></script>
+<script src="../assets/shell.js?v=20261112"></script>
+<script>
+/* ================= 演示身份 ================= */
+const IDENTITIES = [
+  { key: 'c6', name: '周建国', phone: '13857102233', role: '信息中心主任', customerId: 'C6', color: '#1677ff' },
+  { key: 'c1', name: '陈敏',   phone: '13857216688', role: '信息部经理',   customerId: 'C1', color: '#722ed1' },
+  { key: 'none', name: '陌生号码', phone: '13900000000', role: '未预登记', customerId: null, color: '#999' },
+];
+
+function curIdentity() {
+  const db = DB.load();
+  return IDENTITIES.find(i => i.key === (db.session.demoIdentity || 'c6'));
+}
+function mpToast(msg) {
+  const t = document.createElement('div');
+  t.className = 'mp-toast'; t.textContent = msg;
+  document.getElementById('js-screen').appendChild(t);
+  setTimeout(() => { t.style.transition = 'opacity .3s'; t.style.opacity = 0; setTimeout(() => t.remove(), 300); }, 1800);
+}
+
+/* ================= 身份切换 UI ================= */
+function renderSide() {
+  const cur = curIdentity();
+  document.getElementById('js-ids').innerHTML = IDENTITIES.map(i =>
+    '<button class="id-opt' + (i.key === cur.key ? ' cur' : '') + '" data-id="' + i.key + '">' +
+    '<span class="avatar-sm" style="background:' + i.color + '">' + i.name[0] + '</span>' +
+    '<span><b>' + i.name + ' · ' + U.maskPhone(i.phone) + '</b><small>' +
+    (i.customerId ? DB.customer(i.customerId).name + ' · ' + i.role : '演示：未预登记手机号的绑定失败分支') + '</small></span></button>'
+  ).join('');
+  document.querySelectorAll('[data-id]').forEach(el => el.addEventListener('click', () => {
+    const db = DB.load(); db.session.demoIdentity = el.dataset.id; DB.persist(db);
+    closeSheet();
+    renderSide(); showLogin();
+  }));
+}
+
+/* ================= 登录/绑定 ================= */
+function showLogin() {
+  const cur = curIdentity();
+  document.getElementById('js-tabbar').style.display = 'none';
+  document.getElementById('js-nav-title').textContent = '客户服务';
+  document.getElementById('js-body').innerHTML =
+    '<div class="mp" style="padding:40px 24px;text-align:center">' +
+    '<div style="width:64px;height:64px;border-radius:16px;margin:0 auto 14px;background:linear-gradient(135deg,#1677ff,#13c2c2);display:grid;place-items:center;color:#fff;font-size:26px;font-weight:700;box-shadow:0 8px 20px rgba(22,119,255,.25)">客</div>' +
+    '<div style="font-size:18px;font-weight:600">客户服务小程序</div>' +
+    '<div style="font-size:13px;color:#888;margin:8px 0 40px">项目进度 · 资料提交 · 服务工单</div>' +
+    '<button class="mp-btn" id="js-wx-login">微信手机号快捷授权登录</button>' +
+    '<div style="font-size:11px;color:#aaa;margin-top:16px;line-height:1.7">将校验微信绑定的手机号是否已在服务方预登记<br>匹配成功即自动绑定贵司账号（可多人绑定）</div>' +
+    '</div>';
+  document.getElementById('js-wx-login').addEventListener('click', () => doLogin());
+}
+
+function doLogin() {
+  const body = document.getElementById('js-body');
+  body.innerHTML = '<div class="mp" style="padding:80px 0;text-align:center"><div class="spin"></div><div style="font-size:13px;color:#888;margin-top:14px">正在获取手机号授权…</div></div>';
+  setTimeout(() => {
+    const cur = curIdentity();
+    if (!cur.customerId) {
+      body.innerHTML =
+        '<div class="mp" style="padding:48px 24px;text-align:center">' +
+        '<div style="width:56px;height:56px;margin:0 auto 12px;display:grid;place-items:center;color:var(--warning-strong)">' + ICONS.alertCircle.replace('<svg ', '<svg style="width:44px;height:44px" ') + '</div>' +
+        '<div style="font-size:16px;font-weight:600">未能匹配到预登记手机号</div>' +
+        '<div style="font-size:13px;color:#888;margin:10px 0 32px;line-height:1.8">手机号 ' + U.maskPhone(cur.phone) + ' 尚未在服务方登记。<br>请联系您的项目负责人（或贵司管理员）<br>在后台添加您为客户联系人后再试。</div>' +
+        '<button class="mp-btn ghost" onclick="showLogin()">重新授权</button></div>';
+      return;
+    }
+    const db = DB.load();
+    const c = db.customers.find(x => x.id === cur.customerId);
+    const contact = c.contacts.find(x => x.phone === cur.phone);
+    if (!contact.bound) {
+      contact.bound = true; contact.boundAt = TODAY;
+      c.timeline.unshift({ date: TODAY, content: '联系人' + contact.name + '经小程序授权绑定', tone: 'green' });
+      DB.persist(db);
+      mpToast('手机号匹配成功，已绑定 ' + c.name);
+    } else {
+      mpToast('欢迎回来，' + contact.name);
+    }
+    setTimeout(() => go('projects'), 600);
+  }, 900);
+}
+
+/* ================= TabBar 导航 ================= */
+function go(tab) {
+  document.getElementById('js-tabbar').style.display = 'flex';
+  document.querySelectorAll('.tabbar .titem').forEach(el => el.classList.toggle('cur', el.dataset.t === tab));
+  document.getElementById('js-sheet').classList.remove('open');
+  document.getElementById('js-sheet-mask').classList.remove('open');
+  ({ projects: tabProjects, fees: tabFees, tickets: tabTickets, me: tabMe })[tab]();
+}
+
+/* ================= 项目 tab ================= */
+function tabProjects() {
+  const cur = curIdentity();
+  document.getElementById('js-nav-title').textContent = '我的项目';
+  const projects = DB.projectsOf(cur.customerId);
+  document.getElementById('js-body').innerHTML = '<div class="mp">' + (projects.length ? projects.map(p => {
+    const [tone, text] = U.projectStatusTag(p.status);
+    const total = p.checklist.length, ok = p.checklist.filter(i => i.status === '已确认').length;
+    return '<div class="mp-card" data-pj="' + p.id + '" style="cursor:pointer">' +
+      '<div style="display:flex;align-items:center;gap:8px"><b style="font-size:15px;flex:1">' + p.name + '</b>' + tag(text, tone) + '</div>' +
+      (total ? '<div style="margin-top:10px"><div class="progress"><div class="progress-track" style="height:6px"><div class="progress-fill" style="width:' + Math.round(ok / total * 100) + '%"></div></div><span class="progress-num">' + ok + '/' + total + '</span></div><div style="font-size:11px;color:#999;margin-top:2px">资料清单完成度（已确认/总数）</div></div>'
+        : '<div style="font-size:12px;color:#999;margin-top:8px">' + (p.desc || '') + '</div>') +
+      '</div>';
+  }).join('') : '<div class="empty" style="padding:60px 0"><div style="font-size:13px">暂无进行中的项目</div></div>') + '</div>';
+
+  document.querySelectorAll('[data-pj]').forEach(el => el.addEventListener('click', () => openProject(el.dataset.pj)));
+}
+
+function openProject(pid) {
+  const cur = curIdentity();
+  const p = DB.project(pid);
+  const [tone, text] = U.projectStatusTag(p.status);
+  document.getElementById('js-nav-title').textContent = p.name;
+  document.getElementById('js-body').innerHTML =
+    '<div class="mp">' +
+    '<div class="mp-card">' +
+    '<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><b style="font-size:15px;flex:1">资料清单</b>' + tag(text, tone) + '</div>' +
+    '<div style="font-size:12px;color:#999">上传后显示「已收集」，由我方内部核对后置「已确认」</div>' +
+    p.checklist.map(i => {
+      const [t2, x2] = U.checklistStatusTag(i.status);
+      return '<div class="ck-row"><div class="ck-name">' + i.name +
+        (i.files.length ? '<div style="font-size:11px;color:#999;margin-top:2px">' + i.files[i.files.length - 1].name + ' · ' + i.files[i.files.length - 1].date + '</div>' : '') +
+        '</div>' +
+        (i.status === '未收集' ? '<button class="mp-btn blue sm" data-up="' + i.id + '">上传</button>' : tag(x2, t2)) +
+        '</div>';
+    }).join('') +
+    '</div></div>';
+  document.querySelectorAll('[data-up]').forEach(el => el.addEventListener('click', () => openUpload(pid, el.dataset.up)));
+}
+
+function openUpload(pid, ckId) {
+  const p = DB.project(pid);
+  const item = p.checklist.find(x => x.id === ckId);
+  const cur = curIdentity();
+  const sheet = document.getElementById('js-sheet');
+  sheet.innerHTML =
+    '<h4>上传「' + item.name + '」</h4>' +
+    '<div style="font-size:12px;color:#999;margin-bottom:14px">支持 jpg / png / pdf / zip / docx，单文件 ≤ 20MB</div>' +
+    '<div id="js-file-pick" style="border:1.5px dashed #c5c9d3;border-radius:10px;padding:22px;text-align:center;font-size:13px;color:#666;background:#fafbfc">点击选择文件（演示：自动生成样例文件）</div>' +
+    '<div id="js-file-ready" style="display:none;margin-top:10px"><div class="file-item">' + ICONS.file + '<span id="js-fname"></span></div></div>' +
+    '<button class="mp-btn" id="js-submit-up" style="margin-top:16px" disabled>提交</button>';
+  sheet.classList.add('open');
+  document.getElementById('js-sheet-mask').classList.add('open');
+
+  const fname = item.name.replace(/[（(].*?[)）]/g, '').trim() + '-资料.pdf';
+  document.getElementById('js-file-pick').addEventListener('click', () => {
+    document.getElementById('js-file-pick').style.display = 'none';
+    document.getElementById('js-file-ready').style.display = '';
+    document.getElementById('js-fname').textContent = fname;
+    document.getElementById('js-submit-up').disabled = false;
+  });
+  document.getElementById('js-submit-up').addEventListener('click', () => {
+    const db = DB.load();
+    const it = db.projects.find(x => x.id === pid).checklist.find(x => x.id === ckId);
+    it.files.push({ name: fname, channel: '小程序', by: cur.name, date: TODAY });
+    it.status = '已收集';
+    DB.persist(db);
+    closeSheet();
+    mpToast('上传成功，待我方内部确认');
+    openProject(pid);
+  });
+}
+function closeSheet() {
+  document.getElementById('js-sheet').classList.remove('open');
+  document.getElementById('js-sheet-mask').classList.remove('open');
+}
+document.getElementById('js-sheet-mask').addEventListener('click', closeSheet);
+
+/* ================= 费用 tab（双价红线：仅售价） ================= */
+function tabFees() {
+  const cur = curIdentity();
+  document.getElementById('js-nav-title').textContent = '云资源费用';
+  const res = DB.resourcesOf(cur.customerId);
+  if (!res.length) {
+    document.getElementById('js-body').innerHTML =
+      '<div class="mp"><div class="mp-card" style="text-align:center;padding:36px 16px">' +
+      '<div style="width:56px;height:56px;margin:0 auto 12px;display:grid;place-items:center;color:var(--text-quaternary)">' + ICONS.file.replace('<svg ', '<svg style="width:44px;height:44px" ') + '</div>' +
+      '<div style="font-size:14px;font-weight:600">暂无云资源费用</div>' +
+      '<div style="font-size:12px;color:#999;margin-top:6px">贵司项目尚未绑定云资源托管</div></div></div>';
+    return;
+  }
+  const total = res.reduce((s, r) => s + r.saleMonthly, 0);
+  document.getElementById('js-body').innerHTML =
+    '<div class="mp">' +
+    '<div class="mp-card" style="background:linear-gradient(135deg,#1677ff,#4096ff);color:#fff">' +
+    '<div style="font-size:12px;opacity:.85">本月云资源费用（我方服务报价）</div>' +
+    '<div style="font-size:28px;font-weight:700;margin-top:4px">' + U.money(total) + '<span style="font-size:13px;font-weight:400;opacity:.85"> / 月</span></div>' +
+    '<div style="font-size:11px;opacity:.75;margin-top:6px">含 ' + res.length + ' 项资源 · 账单周期 ' + TODAY.slice(0, 7) + '</div></div>' +
+    res.map(r => {
+      const [tTone, tText] = U.resTypeTag(r.type);
+      return '<div class="mp-card" style="display:flex;align-items:center;gap:10px">' +
+        '<div style="flex:1;min-width:0"><b style="font-size:14px;display:block">' + r.name + '</b>' +
+        '<span style="font-size:11px;color:#999">' + r.spec + '</span></div>' +
+        tag(tText, tTone) +
+        '<div style="text-align:right;min-width:72px"><div style="font-weight:700;font-size:15px">' + U.money(r.saleMonthly) + '</div><div style="font-size:10px;color:#999">月</div></div></div>';
+    }).join('') +
+    '<div style="font-size:11px;color:#bbb;text-align:center;padding:10px 20px;line-height:1.8">如需费用明细、对账或开票支持，请联系您的服务顾问。<br>（客户端仅展示服务售价）</div>' +
+    '</div>';
+}
+
+/* ================= 工单 tab ================= */
+function tabTickets() {
+  const cur = curIdentity();
+  document.getElementById('js-nav-title').textContent = '服务工单';
+  const list = DB.ticketsOf(cur.customerId);
+  document.getElementById('js-body').innerHTML =
+    '<div class="mp" style="padding-bottom:76px">' +
+    (list.length ? list.map(t => {
+      const [tone, text] = U.ticketStatusTag(t.status);
+      return '<div class="mp-card" data-tk="' + t.id + '" style="cursor:pointer">' +
+        '<div style="display:flex;gap:8px;align-items:center"><b style="flex:1;font-size:14px">' + t.title + '</b>' + tag(text, tone) + '</div>' +
+        '<div style="font-size:11px;color:#999;margin-top:6px">#' + t.id + ' · ' + t.projectName + ' · ' + t.createdAt.slice(5, 10) + '</div></div>';
+    }).join('') : '<div class="empty" style="padding:50px 0"><div style="font-size:13px">还没有工单</div></div>') +
+    '</div>' +
+    '<div style="position:absolute;right:16px;bottom:70px;width:52px;height:52px;border-radius:50%;background:#07c160;color:#fff;display:grid;place-items:center;box-shadow:0 6px 16px rgba(7,193,96,.4);cursor:pointer" id="js-new-ticket"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></div>';
+  document.querySelectorAll('[data-tk]').forEach(el => el.addEventListener('click', () => openTicket(el.dataset.tk)));
+  document.getElementById('js-new-ticket').addEventListener('click', newTicket);
+}
+
+function openTicket(id) {
+  const t = DB.load().tickets.find(x => x.id === id);
+  const [tone, text] = U.ticketStatusTag(t.status);
+  document.getElementById('js-nav-title').textContent = '工单 #' + t.id;
+  document.getElementById('js-body').innerHTML =
+    '<div class="mp">' +
+    '<div class="mp-card"><div style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><b style="font-size:15px;flex:1">' + t.title + '</b>' + tag(text, tone) + '</div>' +
+    '<div style="font-size:13px;color:#666;line-height:1.7">' + t.desc + '</div></div>' +
+    '<div class="mp-card"><div style="font-size:13px;font-weight:600;margin-bottom:10px">处理进度</div>' +
+    '<div class="timeline">' + t.timeline.map(n =>
+      '<div class="timeline-item"><div class="timeline-dot"></div><div class="timeline-time">' + n.date + '</div><div class="timeline-content">' + n.content + '<span class="who"> — ' + n.by + '</span></div></div>'
+    ).join('') + '</div></div></div>';
+}
+
+function newTicket() {
+  const cur = curIdentity();
+  const projects = DB.projectsOf(cur.customerId);
+  const sheet = document.getElementById('js-sheet');
+  sheet.innerHTML =
+    '<h4>提交工单</h4>' +
+    '<div style="font-size:12px;color:#999;margin-bottom:12px">提交后由我方指派工程师处理，进度可在「工单」中查看</div>' +
+    '<select class="select" id="js-tk-pj" style="margin-bottom:10px;width:100%">' + projects.map(p => '<option>' + p.name + '</option>').join('') + '</select>' +
+    '<input class="input" id="js-tk-title" placeholder="问题标题（简明扼要）" style="margin-bottom:10px;width:100%">' +
+    '<textarea class="textarea" id="js-tk-desc" placeholder="描述问题现象、发生时间、影响范围…" style="width:100%"></textarea>' +
+    '<button class="mp-btn" id="js-tk-go" style="margin-top:14px">提交工单</button>';
+  sheet.classList.add('open');
+  document.getElementById('js-sheet-mask').classList.add('open');
+  document.getElementById('js-tk-go').addEventListener('click', () => {
+    const title = document.getElementById('js-tk-title').value.trim();
+    const desc = document.getElementById('js-tk-desc').value.trim();
+    if (!title || !desc) { mpToast('请填写标题与描述'); return; }
+    const db = DB.load();
+    const id = 'T' + (Math.max(...db.tickets.map(t => +t.id.slice(1))) + 1);
+    db.tickets.unshift({
+      id, customerId: cur.customerId, projectName: document.getElementById('js-tk-pj').value,
+      title, desc, status: '待处理', assignee: null, createdAt: U.now(), source: '客户小程序',
+      timeline: [{ date: U.now(), by: cur.name + '（客户）', content: '小程序提交工单。' }],
+    });
+    DB.persist(db);
+    closeSheet();
+    mpToast('工单已提交，我方将尽快处理');
+    tabTickets();
+  });
+}
+
+/* ================= 我的 tab ================= */
+function tabMe() {
+  const cur = curIdentity();
+  const c = DB.customer(cur.customerId);
+  document.getElementById('js-nav-title').textContent = '我的';
+  document.getElementById('js-body').innerHTML =
+    '<div class="mp">' +
+    '<div class="mp-card" style="display:flex;gap:14px;align-items:center">' +
+    '<span class="avatar" style="width:52px;height:52px;font-size:20px;background:' + cur.color + '">' + cur.name[0] + '</span>' +
+    '<div><b style="font-size:16px">' + cur.name + '</b><div style="font-size:12px;color:#999;margin-top:2px">' + c.name + ' · ' + cur.role + '</div>' +
+    '<div style="font-size:12px;color:#999">' + U.maskPhone(cur.phone) + ' · 已绑定</div></div></div>' +
+    '<div class="mp-card"><div style="font-size:12px;color:#999">绑定说明</div>' +
+    '<div style="font-size:13px;color:#555;line-height:1.8;margin-top:4px">贵司一个主体可绑定多位联系人；每人的手机号需由服务方在后台预登记，授权登录时自动匹配绑定。</div></div>' +
+    '<button class="mp-btn ghost" id="js-logout" style="margin-top:6px">退出登录</button>' +
+    '<div style="text-align:center;font-size:11px;color:#bbb;padding:18px 0">客户服务小程序 v0.1（原型演示）</div></div>';
+  document.getElementById('js-logout').addEventListener('click', showLogin);
+}
+
+/* TabBar 点击绑定（元素为静态 HTML，绑一次即可） */
+document.querySelectorAll('.tabbar .titem').forEach(el => el.addEventListener('click', () => go(el.dataset.t)));
+
+renderSide();
+showLogin();
+</script>
+</body>
+</html>
